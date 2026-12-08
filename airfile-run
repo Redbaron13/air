@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Dispatch AIRFILE tools from any working directory."""
+import os
+from pathlib import Path
+import sys
+
+APP=Path(__file__).resolve().parent/"airfile"
+ROUTES={"desk":"airfile.py","demo":"demo_workflows.py","private":"private_opra.py",
+        "gateway":"delivery_gateway.py","issuer":"bamid.py","cutover":"cutover.py",
+        "recovery":"recovery.py","doctor":"doctor.py","media":"pipeline.air"}
+args=sys.argv[1:]
+if not args or args[0] in ("--help","-h"):
+    print("AIRFILE | Choose a workspace\n\n  demo --open                Disposable populated desk"
+          "\n  desk [--state PATH] serve --open\n  desk [--state PATH] --help   Intake, lookup, stages and controls"
+          "\n  doctor                     Dependencies, release integrity, authority"
+          "\n  private --help             Private OPRA\n  media --help               AIR media pipeline"
+          "\n  issuer | cutover | gateway | recovery --help")
+    sys.exit()
+mode=args.pop(0)
+if mode not in ROUTES:sys.exit("Unknown workspace. Run ./airfile-run --help.")
+os.umask(0o077)
+if mode=="demo":
+    for key in list(os.environ):
+        if key.startswith("AIRFILE_"):del os.environ[key]
+if mode=="media":
+    os.environ["PYTHONPATH"]=str(APP.parent)+os.pathsep+os.environ.get("PYTHONPATH","")
+    os.execv(sys.executable,[sys.executable,"-m","pipeline.air",*args])
+os.execv(sys.executable,[sys.executable,str(APP/ROUTES[mode]),*args])

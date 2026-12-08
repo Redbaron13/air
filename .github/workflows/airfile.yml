@@ -1,0 +1,27 @@
+name: AIRFILE verification
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  local-workflows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install local fixture dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg poppler-utils restic
+          python -m pip install Pillow zxing-cpp playwright matplotlib
+          python -m playwright install --with-deps chromium
+      - name: Check distribution and regressions
+        run: |
+          ./airfile-run doctor
+          python -m unittest discover -s pipeline/tests
+          (cd airfile && python -m unittest discover -v)
+      - name: Run disposable operator workload
+        run: |
+          export CHROMIUM_PATH="$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')"
+          python airfile/stress_system.py --count 128 --mib 8 --document airfile/samples/Contract.pdf --image "$(python -c 'import matplotlib; print(matplotlib.get_data_path()+"/sample_data/grace_hopper.jpg")')"

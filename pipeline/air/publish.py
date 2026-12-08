@@ -1,7 +1,11 @@
-"""Upload watermarked files to public R2 and originals to a private prefix."""
+"""Upload individually released derivatives. Keep source originals in the private store."""
 
 from __future__ import annotations
 
+import contextlib
+import getpass
+import hashlib
+import tempfile
 import os
 import shutil
 from pathlib import Path
@@ -49,43 +53,46 @@ def publish(root: Path) -> dict:
                 "watermarked_local": staged,
                 "originals_local": len(originals),
             }
-        uploaded = _upload(creds, copies, originals)
-        for copy in copies:
-            source = Path(copy["path"]) if copy["path"] else None
-            if source is None or not source.exists() or not copy["sha256"]:
-                continue
-            import hashlib
-
-            digest = hashlib.sha256(source.read_bytes()).hexdigest()
-            if digest != copy["sha256"] or source.stat().st_size <= 0:
-                raise RuntimeError(f"derivative failed verification: {copy['copy_id']}")
-        return {"status": "uploaded", **uploaded, "verified": True}
+        approvals = journal.query("""SELECT c.* FROM asset_copies c
+            JOIN public_copy_approvals p ON p.copy_id=c.copy_id AND p.digest=c.sha256 AND p.object_key=c.object_key
+            JOIN assets a ON a.temp_id=c.temp_id
+            WHERE a.approval_state IN ('APPROVED','AUTO_ACCEPTED') AND lower(a.rights_status)='cleared' AND coalesce(a.alt_text,'')!=''""")
+        uploaded = _upload(creds, approvals)
+        return {"status":"uploaded", "public_objects":uploaded, "private_originals":0,
+                "withheld":len(copies)-len(approvals), "verified":True}
     finally:
         journal.close()
 
 
-def _upload(creds: dict, copies, originals) -> dict:
-    import boto3
+def approve_copy(root: Path, copy_id: str, digest: str, reason: str) -> dict:
+    journal = Journal(journal_path(root))
+    try:
+        rows=journal.query("SELECT * FROM asset_copies WHERE copy_id=?",(copy_id,))
+        if not rows or not reason.strip():raise ValueError("Select a derivative and record its public rights basis.")
+        item=rows[0]
+        with Path(item["path"]).open("rb") as f:actual=hashlib.file_digest(f,"sha256").hexdigest()
+        if digest!=actual or digest!=item["sha256"]:raise ValueError("Derivative changed. Review the current rendered bytes.")
+        journal.execute("INSERT OR REPLACE INTO public_copy_approvals VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)",
+                        (copy_id,digest,item["object_key"],reason,getpass.getuser()))
+        return {"approved_copy":copy_id,"sha256":digest}
+    finally:journal.close()
 
-    client = boto3.client(
-        "s3",
-        endpoint_url=creds["endpoint"],
-        aws_access_key_id=creds["access_key"],
-        aws_secret_access_key=creds["secret_key"],
-    )
-    public = 0
-    private = 0
+
+def _upload(creds, copies):
+    import boto3
+    client=boto3.client("s3",endpoint_url=creds["endpoint"],aws_access_key_id=creds["access_key"],
+                        aws_secret_access_key=creds["secret_key"])
+    count=0
     for copy in copies:
-        source = Path(copy["path"]) if copy["path"] else None
-        if source is None or not source.exists() or not copy["object_key"]:
-            continue
-        client.upload_file(str(source), creds["bucket"], copy["object_key"])
-        public += 1
-    for asset in originals:
-        source = Path(asset["original_store"])
-        if not source.exists():
-            continue
-        key = f"bam/originals/{asset['sha256']}{source.suffix.lower()}"
-        client.upload_file(str(source), creds["bucket"], key)
-        private += 1
-    return {"public_objects": public, "private_originals": private}
+        key=copy["object_key"]
+        if not key.startswith("bam/web/stills/") or ".." in key.split("/"):raise ValueError("Unexpected public object key.")
+        with tempfile.TemporaryFile() as stable, Path(copy["path"]).open("rb") as source:
+            shutil.copyfileobj(source,stable);stable.seek(0)
+            if hashlib.file_digest(stable,"sha256").hexdigest()!=copy["sha256"]:raise ValueError("Staged derivative differs from public approval.")
+            stable.seek(0);client.upload_fileobj(stable,creds["bucket"],key)
+        with contextlib.closing(client.get_object(Bucket=creds["bucket"],Key=key)["Body"]) as remote:
+            digest=hashlib.sha256()
+            for chunk in iter(lambda:remote.read(1024*1024),b""):digest.update(chunk)
+            if digest.hexdigest()!=copy["sha256"]:raise RuntimeError("Remote public derivative failed SHA-256 verification.")
+        count+=1
+    return count

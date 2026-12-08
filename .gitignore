@@ -43,3 +43,11 @@ bam-media-pipeline/storage/exports/*
 bam-media-pipeline/storage/originals/*
 bam-media-pipeline/storage/onedrive_mount/*
 !bam-media-pipeline/storage/**/.gitkeep
+
+# AIRFILE operational stores and workstation credentials
+airfile/pilot-state/
+airfile/acceptance-state/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.airfile-data/

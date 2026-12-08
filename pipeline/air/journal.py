@@ -238,6 +238,7 @@ CREATE TABLE IF NOT EXISTS model_view_members (
     PRIMARY KEY (set_id, temp_id)
 );
 
+CREATE TABLE IF NOT EXISTS public_copy_approvals(copy_id TEXT PRIMARY KEY,digest TEXT NOT NULL,object_key TEXT NOT NULL,reason TEXT NOT NULL,actor TEXT NOT NULL,approved_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS asset_copies (
     copy_id TEXT PRIMARY KEY,
     temp_id TEXT NOT NULL,

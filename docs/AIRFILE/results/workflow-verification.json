@@ -1,0 +1,65 @@
+{
+  "regression_tests": {
+    "passed": 24,
+    "tests": [
+      "test_ambiguous_remote_submission_is_held",
+      "test_closed_drop_only_and_pause",
+      "test_current_and_history_replay",
+      "test_manifest_changes_are_held",
+      "test_manual_family_and_duplicate",
+      "test_preserve_unknown",
+      "test_client_block_retroactively_revokes_existing_delivery",
+      "test_cutover_detects_change_or_uncovered_old_asn",
+      "test_duplicate_content_and_member_names_survive_restore",
+      "test_locked_snapshot_and_later_issuance",
+      "test_missing_backup_tier_does_not_starve_other_tier",
+      "test_download_gateway_and_revocation",
+      "test_private_tracking_and_authentication",
+      "test_corrupt_backup_prevents_restore",
+      "test_dry_run_and_same_plan_commit",
+      "test_external_seed_and_lost_binding",
+      "test_image_delivery_hash_and_revocation",
+      "test_old_registry_high_water",
+      "test_parallel_label_reservation",
+      "test_private_productions_and_public_boundary",
+      "test_restore_authorization_policy_and_target",
+      "test_tampered_render_blocks_release",
+      "test_video_render_and_automatic_queue",
+      "test_void_label_and_unaffected_sibling"
+    ]
+  },
+  "local_small_file_benchmark": {
+    "arrivals_after_replay": 1000,
+    "unique_contents": 250,
+    "operations": 250,
+    "concurrent_requests": 200,
+    "reserved_labels": 20,
+    "threads": 8,
+    "generate_stage_process_s": 4.5,
+    "rescan_s": 0.004,
+    "reservations_s": 0.145
+  },
+  "paperless_staging": {
+    "result": "passed",
+    "labels": [
+      "DOC-0000043-X",
+      "DOC-0000044-Y"
+    ],
+    "versions": 2,
+    "receipts": 3,
+    "remote_ASNs": {
+      "V02": null,
+      "V01": 44
+    },
+    "original_hash_verification": "passed"
+  },
+  "existing_paperless_pairing": [
+    "Reviewed target paired.",
+    "DOC-0000044-Y V03 filed"
+  ],
+  "frontend_observed": [
+    "new reservation displayed in the workflow desk",
+    "approved private delivery shown as BAM-ROOF_D01"
+  ],
+  "scope": "Synthetic staging records and local filesystem targets."
+}

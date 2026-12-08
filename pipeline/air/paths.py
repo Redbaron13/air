@@ -20,7 +20,10 @@ FOLDERS = (
 
 def library_root(explicit: str | None = None) -> Path:
     raw = explicit or os.environ.get("AIR_LIBRARY") or "library"
-    return Path(raw).expanduser().resolve()
+    root = Path(raw).expanduser().resolve()
+    if (root / ".recovery-inspection").exists():
+        raise ValueError("AIR recovery copy is locked. Verify the snapshot and original mount path before promotion.")
+    return root
 
 
 def journal_path(root: Path) -> Path:

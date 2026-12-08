@@ -1,0 +1,61 @@
+{
+  "counts": {
+    "input_files": 4004,
+    "input_bytes": 268797364,
+    "unique": 1003,
+    "replay_added": 0,
+    "reservation_calls": 480,
+    "unique_reservations": 40,
+    "threads": 8,
+    "restored_files": 4004,
+    "snapshot_files": 9042
+  },
+  "seconds": {
+    "stage": 1.68,
+    "ingest": 6.4613,
+    "replay": 0.0046,
+    "reservations": 0.2538,
+    "barcode_decode": 0.5652,
+    "private_receipts": 0.0415,
+    "archive_and_render": 3.3787,
+    "protect": 2.5787,
+    "air_handoff": 0.3031,
+    "interval_frames": 1.3084,
+    "delivery": 0.0284,
+    "restore": 6.2429,
+    "state_snapshot": 12.3256,
+    "state_restore": 6.7709,
+    "browser": 1.7319
+  },
+  "browser": [
+    "full-index search",
+    "object verification",
+    "release checksums",
+    "reserve three labels",
+    "mobile intake width",
+    "no browser exceptions"
+  ],
+  "host": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.16"
+  },
+  "large_file_mib": 256,
+  "fixtures": {
+    "existing_document_bytes": 145174,
+    "existing_image_bytes": 61306,
+    "generated_video": "640x360 H.264, 24 fps, 6 s"
+  },
+  "checks": [
+    "two versioned scans",
+    "private dedup across two requests",
+    "private snapshot restore",
+    "two successful renders and one isolated decode failure",
+    "AIR media handoff and ID lookup",
+    "approved ZIP member hashes",
+    "revocation",
+    "unauthorized restore rejected",
+    "exact source inventory restored",
+    "general snapshot restored locked"
+  ]
+}

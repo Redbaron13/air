@@ -1,0 +1,71 @@
+{
+  "version": "Paperless-ngx 3.5.1",
+  "api_version": 9,
+  "mode": "isolated instance using synthetic files",
+  "acceptance": "PASS: 4 arrivals, 3 verified Paperless documents, V01/V02, V01-only ASN, repeated receipt and image-only OCR.",
+  "stats": {
+    "receipts": 4,
+    "unique": 3,
+    "batches": 4
+  },
+  "operations": {
+    "filed": 3
+  },
+  "receipts": [
+    {
+      "file": "Receipt.pdf",
+      "lane": "current",
+      "delivery": "image-scan",
+      "intake_tag": "01a252c0-2bcc-7c1b-943e-d26740a6de3a",
+      "operation": "01a252c0-2bcc-7add-8f1c-f82cc074172d",
+      "family": "DOC-0000002-J",
+      "version": "V01",
+      "paperless_document": 3,
+      "paperless_asn": 2,
+      "sha256": "d40e82d33c13788dd51625af0645c9ba98f615215f077d8bb214498e5b3031d2",
+      "state": "filed"
+    },
+    {
+      "file": "Contract.pdf",
+      "lane": "current",
+      "delivery": "signed",
+      "intake_tag": "01a252c0-234c-7738-b11b-96077a788ac3",
+      "operation": "01a252c0-234c-7952-9f5e-c605ff03d8cd",
+      "family": "DOC-0000001-H",
+      "version": "V02",
+      "paperless_document": 2,
+      "paperless_asn": null,
+      "sha256": "0c4cd8c1ff0a1dbbaed96717be293639706c7eca97decfbd06f6853d489ee0d7",
+      "state": "filed"
+    },
+    {
+      "file": "Agreement.txt",
+      "lane": "current",
+      "delivery": "repeat",
+      "intake_tag": "01a252c0-2347-792d-ad11-6779a9b0baae",
+      "operation": "01a252c0-1e7e-79dc-92ed-783ca658e709",
+      "family": "DOC-0000001-H",
+      "version": "V01",
+      "paperless_document": 1,
+      "paperless_asn": 1,
+      "sha256": "debf824e11416a65129f29a97a769c6957080772b7beae1a47aefcfdf20ab8af",
+      "state": "filed"
+    },
+    {
+      "file": "Agreement.txt",
+      "lane": "historical",
+      "delivery": "prior",
+      "intake_tag": "01a252c0-1e7e-7928-9112-eb7ab6d56833",
+      "operation": "01a252c0-1e7e-79dc-92ed-783ca658e709",
+      "family": "DOC-0000001-H",
+      "version": "V01",
+      "paperless_document": 1,
+      "paperless_asn": 1,
+      "sha256": "debf824e11416a65129f29a97a769c6957080772b7beae1a47aefcfdf20ab8af",
+      "state": "filed"
+    }
+  ],
+  "local_regressions_passed": 6,
+  "ocr_phrase": "Copper lantern archive",
+  "deployment": "Native upstream source, SQLite, Redis, Celery and Tesseract. Compose config validated separately."
+}

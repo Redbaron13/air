@@ -81,6 +81,8 @@ def main(argv: list[str] | None = None) -> int:
     rewatermark.add_argument("--watermark", required=True)
     rewatermark.add_argument("--compiled-id")
     sub.add_parser("manifest")
+    public=sub.add_parser("approve-public")
+    public.add_argument("copy_id");public.add_argument("sha256");public.add_argument("--reason",required=True)
     sub.add_parser("publish")
 
     run = sub.add_parser("run")
@@ -142,6 +144,8 @@ def _dispatch(root: Path, args) -> dict:
         return derive.rewatermark(root, args.watermark, args.compiled_id)
     if args.command == "manifest":
         return manifest.build_manifest(root)
+    if args.command == "approve-public":
+        return publish.approve_copy(root,args.copy_id,args.sha256,args.reason)
     if args.command == "publish":
         return publish.publish(root)
     if args.command == "run":

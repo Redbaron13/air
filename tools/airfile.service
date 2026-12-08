@@ -1,0 +1,16 @@
+[Unit]
+Description=AIRFILE general operator desk and workers
+After=local-fs.target network-online.target
+Wants=network-online.target
+[Service]
+Type=simple
+User=svc-ingest
+UMask=0077
+EnvironmentFile=/etc/airfile/general.env
+ExecStart=/opt/air/airfile-run desk serve
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+[Install]
+WantedBy=multi-user.target

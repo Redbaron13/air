@@ -2,7 +2,7 @@
 
 This package processes Baron Aerial Media files one stage at a time. Prep runs on the local library with no network. Vision, Postgres, Neon, and R2 run only when that stage is invoked and its setting is present.
 
-The review console in the repository root is separate. It still serves the in-memory sample with `bun run dev` on port 3000. It does not read `tempID.db` yet.
+The review console in the repository root is separate. It serves the sample store and journal-backed pending human review with `bun run dev` on port 3000. AIRFILE runs its operational registry and workflow desk on 8765. See [the handoff procedure](../docs/AIRFILE/Procedures.md).
 
 ## Identifier jobs
 
@@ -103,7 +103,7 @@ Describe, reason, and validate each receive that one still, keyframe, or model v
 
 `derive` and `rewatermark` read `originals/` (the path on `original_store`). They do not paint over that file. Public WebP files land in `Output/<compiled id>/`. `rewatermark` can take one `--compiled-id` or, when that flag is omitted, every compiled still. Temp id, compiled id, location id, and tags stay as they are.
 
-`publish` copies those WebP files under `Output/`. Without `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY` it stops there. With all four set, it uploads watermarked objects to `bam/web/stills/...` and originals to `bam/originals/<sha256>`. That upload path is not covered by the offline tests.
+`publish` retains local WebP files when R2 credentials are absent. With credentials it uploads only copies carrying current public hash approval, a cleared rights state and an approved asset with alt text. It checks remote bytes and leaves originals in private storage.
 
 ## Manifest
 
@@ -132,3 +132,7 @@ python3 -m unittest discover -s pipeline/tests
 ```
 
 That run uses local files, ffmpeg, and Pillow. It does not call Ollama, Azure, Postgres, Neon, or R2. `sync --neon` is checked only for the skip path.
+
+### Public upload approval in AIRFILE 3
+
+Inspect the actual WebP output and run `./airfile-run media --library PATH approve-public COPY_ID SHA256 --reason "rights and visible-content review"`. The uploader requires a matching key and digest, current asset approval, and alt text. It rehashes a stable copy before sending and rehashes the remote object after upload. Originals stay in private storage. The locally generated candidate manifest uses the earlier AIR selection contract; review the remote upload receipts before promoting a website manifest.

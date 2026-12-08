@@ -1,0 +1,30 @@
+name: airfile-paperless-lab
+services:
+  broker:
+    image: valkey/valkey:8-alpine
+    restart: unless-stopped
+    volumes:
+      - broker:/data
+  paperless:
+    image: ghcr.io/paperless-ngx/paperless-ngx:3.5.1
+    restart: unless-stopped
+    depends_on:
+      - broker
+    ports:
+      - "127.0.0.1:18762:8000"
+    environment:
+      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_SECRET_KEY: ${AIRFILE_LAB_SECRET:?set a unique staging key}
+      PAPERLESS_URL: http://localhost:18762
+      PAPERLESS_TIME_ZONE: America/New_York
+      PAPERLESS_OCR_LANGUAGE: eng
+      PAPERLESS_OCR_MODE: auto
+    volumes:
+      - data:/usr/src/paperless/data
+      - media:/usr/src/paperless/media
+      - consume:/usr/src/paperless/consume
+volumes:
+  data:
+  media:
+  consume:
+  broker:

@@ -1,0 +1,20 @@
+{
+  "paperless": "3.5.1",
+  "api": 9,
+  "documents_restored": 5,
+  "native_originals_and_custom_fields_equal": true,
+  "matched_fields": [
+    "title",
+    "original SHA-256",
+    "ASN",
+    "AIRFILE DOCID",
+    "AIRFILE Version",
+    "AIRFILE Operation"
+  ],
+  "initial_worker_error": "MissingDependencyError: unpaper",
+  "retry": "Confirmed failed task, changed staging clean setting, verified OCR and original after retry.",
+  "initial_native_import_error": "Missing empty index directory in native staging data root",
+  "import_retest": "Fresh data and media roots with initialized index; full comparison passed.",
+  "restic": "0.18.0",
+  "encrypted_local_repository": "protect, read back, restore, reject wrong repository ID"
+}
