@@ -15,10 +15,17 @@ PATTERNS=dict(zip('0123456789ASN*',('bsbSBsBsb','BsbSbsbsB','bsBSbsbsB','BsBSbsb
 def serial(text):
     if not re.fullmatch(r'ASN[0-9]{1,7}',text) or int(text[3:])==0:raise ValueError('Expected ASN followed by 1–7 digits.')
     return int(text[3:])
+def _production_inventory(c):
+    """Production serials are pre-reserved only after Paperless ASNs are inventoried."""
+    if os.environ.get('AIRFILE_MODE')!='production':return
+    row=c.execute("SELECT value FROM settings WHERE key='cutover_inventory'").fetchone()
+    if not row or not str(row[0]).strip():
+        raise ValueError('Inventory existing Paperless ASNs before pre-reserving serials. Production cutover stays inactive until that inventory is paired.')
 def reserve(c,request):
     if not re.fullmatch('[a-zA-Z0-9_.-]{1,80}',request):raise ValueError('Enter a stable reservation key.')
     row=c.execute('SELECT doc FROM labels WHERE token=?',(request,)).fetchone()
     if row:return row[0]
+    _production_inventory(c)
     doc=issue(c,'record','barcode',request)
     _,asn=parse('record',doc)
     c.execute("INSERT INTO labels VALUES(?,?,?,'reserved',NULL)",(request,asn,doc))

@@ -51,3 +51,10 @@ airfile/acceptance-state/
 *.sqlite-wal
 *.sqlite-shm
 .airfile-data/
+
+# Myra media-review runtime. Catalog source is tracked; databases, inbox, vault, and exports are not.
+media-review/**/*.db
+media-review/**/*.db-*
+media-review/inbox/
+media-review/vault/
+media-review/exports/

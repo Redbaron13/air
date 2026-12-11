@@ -45,6 +45,8 @@ Stage computes SHA-256 while copying, rehashes the destination, inventories sour
 
 ## 2. Reserve, print, scan and file
 
+December 11, 2026 physical-record rule: inventory existing Paperless ASNs first, pre-reserve serials at label print, and bind on the first verified scan. Production mode refuses a new reservation until `cutover_inventory` is recorded. A reserved serial stays reserved until a barcode scan matches it. Typing a family id does not bind it. Production cutover itself stays off until Kevin approves the paired inventory. See [the December 11 decisions](../DECISIONS-2026-12-11.md).
+
 1. In **Paper labels**, enter a stable label key. For a sheet choose 2–50 labels and a sheet key. Repeating the same key and size returns the same identifiers. A different count requires a new key.
 2. Open the printable SVG or **Print unused labels in this series**. Print at actual size. Attach the label, and mark any spoiled unused label **Void**. A series reprint omits bound and void labels. Confirm the physical sheet before sticking labels on originals.
 3. Set `AIRFILE_BARCODE_SOURCES` to scanner source slugs. Install Poppler (`pdfinfo`, `pdftoppm`), Pillow and zxing-cpp in the scanner interpreter. Set `AIRFILE_BARCODE_PYTHON` if that interpreter differs from the worker. The scanner processes all pages within its budget, one PDF raster at a time. Default limit is 100 pages, configurable to 1–500 with `AIRFILE_SCAN_MAX_PAGES`. The subprocess also has an elapsed-time limit.
@@ -107,11 +109,13 @@ Set a separate `AIRFILE_OPRA_SECRET`. Use owner-only storage under the private s
 ./airfile-run private --root /srv/opra verify OPR-CODE
 ```
 
-A watcher accepts closed folders under `intake/ORQ/DELIVERY.ready/`. A repeated production is idempotent. Identical bytes from two requests retain two receipts and one private OPR. Manual receive can record the sender; a watcher receipt without a supplied sender preserves the request, agency, path, production and time without inferring a person. The private request page can rehash the object and list all its receipts. Enter confirmed due dates, extension reasons and closure decisions. Review the tracking history. Use the private recovery procedure for this store. General repository lookup does not search it.
+A watcher accepts closed folders under `intake/ORQ/DELIVERY.ready/`. A repeated production is idempotent. December 11, 2026 OPRA rule: one OPR is issued per received production, and the bytes are stored once under their SHA-256. The same bytes from two requests keep two receipts, two OPRs, and one shared content digest. Manual receive can record the sender; a watcher receipt without a supplied sender preserves the request, agency, path, production and time without inferring a person. The private request page can rehash the object and list that production's receipts. Enter confirmed due dates, extension reasons and closure decisions. Review the tracking history. Use the private recovery procedure for this store. General repository lookup does not search it. This rule does not activate production cutover.
 
 ## 7. Archive, protect, verify
 
 Seal a fully reconciled batch. Set the highest member classification. A restricted batch can go to tier A. An ordinary batch can use A or B. Automatic designation uses source slugs `archive-restricted` and `archive-ordinary`; automatic protection sends them to A and B respectively. Enable automation only after verifying those source assignments.
+
+Source retirement stays blocked for operators and bots unless every file in the manifest has a SHA-256 backup and a verified offsite restore readback. The human admin `KevinBaron` can use the interactive break-glass action only after the three warnings and the manifest-bound confirmation. Bots, service accounts, and the HTTP desk cannot. The audit table is append-only. See [the December 11 decisions](../DECISIONS-2026-12-11.md).
 
 Before a drill, read the ARC, target identity, tier and full digest. In production the designated approver supplies the independent restore credential, then authorizes a new drill key. The worker checks its recorded decision, verifies the protected archive and manifest, restores to new scratch, and rehashes every member. Repeating a drill key reuses existing evidence. A new drill gets a fresh key. `desk coverage BATCH_UUID /readonly/original-source` compares the exact present source, identifies the protected generation and reports whether a qualifying drill is within 35 days. A newly added source path or a mismatched hash invalidates coverage. See [recovery policy](Recovery.md).
 

@@ -92,14 +92,17 @@ def exercise(base,args):
                 q=private_opra.request(c,"request-"+str(i),"Fixture Agency "+str(i))
                 assert private_opra.receive(c,priv,q,"delivery",private_source,"Sender "+str(i))==1
                 assert private_opra.receive(c,priv,q,"delivery",private_source,"Sender "+str(i))==0
-            record=c.execute("SELECT opr FROM records").fetchone()[0]
-            assert len(private_opra.verify(c,priv,record)["receipts"])==2
-            assert not repository.lookup(root,record)["receipts"]
+            oprs=[row[0] for row in c.execute("SELECT opr FROM records ORDER BY opr")]
+            assert len(oprs)==2 and c.execute("SELECT count(*) FROM content").fetchone()[0]==1
+            for record in oprs:
+                assert len(private_opra.verify(c,priv,record)["receipts"])==1
+                assert not repository.lookup(root,record)["receipts"]
         private_set=base/"private-set";private_pin=recovery.snapshot(priv,private_set)
         recovered=base/"private-recovered";recovery.restore(private_set,recovered,private_pin)
         with contextlib.closing(__import__("sqlite3").connect(recovered/"opra.sqlite")) as c:
             c.row_factory=__import__("sqlite3").Row
-            assert len(private_opra.verify(c,recovered,record)["receipts"])==2
+            for record in oprs:
+                assert len(private_opra.verify(c,recovered,record)["receipts"])==1
     media=base/"media";media.mkdir()
     shutil.copyfile(args.image,media/("photo"+args.image.suffix.lower()))
     subprocess.run(["ffmpeg","-nostdin","-loglevel","error","-f","lavfi","-i","testsrc2=size=640x360:rate=24","-t","6","-c:v","libx264","-threads","2",str(media/"movie.mp4")],check=True)

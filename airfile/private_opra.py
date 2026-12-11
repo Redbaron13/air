@@ -27,9 +27,13 @@ def connect(root):
     (root/'.airfile-private').touch(mode=0o600)
     for name in ('intake','objects'): (root/name).mkdir(exist_ok=True,mode=0o700)
     c=sqlite3.connect(root/'opra.sqlite',timeout=30);c.row_factory=sqlite3.Row
+    existing=c.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='records'").fetchone()
+    if existing and 'orq' not in (existing[0] or ''):
+        raise ValueError('This private store uses the pre-December 11 one-OPR-per-hash layout. Do not rewrite it in place. Production cutover stays inactive. Open a new private root for one OPR per received production.')
     c.executescript("""PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS requests(ref TEXT PRIMARY KEY,orq TEXT UNIQUE,agency TEXT);
-        CREATE TABLE IF NOT EXISTS records(hash TEXT PRIMARY KEY,opr TEXT UNIQUE);
+        CREATE TABLE IF NOT EXISTS content(hash TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS records(opr TEXT PRIMARY KEY,orq TEXT NOT NULL,delivery TEXT NOT NULL,manifest TEXT NOT NULL,UNIQUE(orq,delivery));
         CREATE TABLE IF NOT EXISTS tracking(orq TEXT PRIMARY KEY,due TEXT,closed INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS productions(orq TEXT,delivery TEXT,manifest TEXT,PRIMARY KEY(orq,delivery));
         CREATE TABLE IF NOT EXISTS receipts(id TEXT PRIMARY KEY,orq TEXT,delivery TEXT,path TEXT,hash TEXT,opr TEXT,received TEXT,UNIQUE(orq,delivery,path));
@@ -82,6 +86,9 @@ def receive(c,root,orq,delivery,folder,sender=None):
             previous=c.execute('SELECT sender FROM receipt_sources WHERE orq=? AND delivery=?',(orq,delivery)).fetchone()
             if sender and (not previous or previous[0]!=sender):raise ValueError('Sender differs from the accepted production.')
             return 0
+        # One OPR per received production. Identical bytes keep one content object.
+        opr=issue(c,'opra-record','production',orq,delivery)
+        c.execute('INSERT INTO records VALUES(?,?,?,?)',(opr,orq,delivery,manifest))
         for name,h in members:
             dest=root/'objects'/h
             if not dest.exists():
@@ -92,24 +99,28 @@ def receive(c,root,orq,delivery,folder,sender=None):
                     tmp.replace(dest)
                 finally:tmp.unlink(missing_ok=True)
             elif sha(dest)!=h:raise ValueError('Private object hash mismatch.')
-            row=c.execute('SELECT opr FROM records WHERE hash=?',(h,)).fetchone()
-            if row:opr=row[0]
-            else:
-                opr=issue(c,'opra-record','private',h)
-                c.execute('INSERT INTO records VALUES(?,?)',(h,opr))
+            c.execute('INSERT OR IGNORE INTO content VALUES(?)',(h,))
             c.execute('INSERT INTO receipts VALUES(?,?,?,?,?,?,?)',(uid(),orq,delivery,name,h,opr,now()))
         if files!=listfiles(folder):raise ValueError('Source inventory changed.')
         c.execute('INSERT INTO receipt_sources VALUES(?,?,?)',(orq,delivery,sender))
         c.execute('INSERT INTO productions VALUES(?,?,?)',(orq,delivery,manifest))
         return len(members)
 def verify(c,root,opr):
-    row=c.execute('SELECT hash FROM records WHERE opr=?',(opr,)).fetchone()
+    row=c.execute('SELECT orq,delivery,manifest FROM records WHERE opr=?',(opr,)).fetchone()
     if not row:raise ValueError('No such private record. Check the OPR on its receipt.')
-    obj=root/'objects'/row[0]
-    if obj.is_symlink() or not obj.is_file() or sha(obj)!=row[0]:
-        raise ValueError('Private object failed verification. Recover it inside the private boundary.')
-    receipts=c.execute('SELECT r.orq,r.delivery,r.path,r.received,s.sender FROM receipts r LEFT JOIN receipt_sources s USING(orq,delivery) WHERE r.opr=?',(opr,))
-    return {'opr':opr,'sha256':row[0],'receipts':[dict(r) for r in receipts]}
+    receipts=c.execute('SELECT r.orq,r.delivery,r.path,r.hash,r.received,s.sender FROM receipts r LEFT JOIN receipt_sources s USING(orq,delivery) WHERE r.opr=?',(opr,))
+    items=[dict(r) for r in receipts]
+    if not items:raise ValueError('Private record has no receipts. Recover it inside the private boundary.')
+    digests=[]
+    for item in items:
+        h=item['hash']
+        obj=root/'objects'/h
+        if obj.is_symlink() or not obj.is_file() or sha(obj)!=h:raise ValueError('Private object failed verification. Recover it inside the private boundary.')
+        if not c.execute('SELECT 1 FROM content WHERE hash=?',(h,)).fetchone():raise ValueError('Shared content digest is missing for this production.')
+        if h not in digests:digests.append(h)
+    public=[{k:v for k,v in item.items() if k!='hash'} for item in items]
+    for item,digest in zip(public, [i['hash'] for i in items]):item['content_sha256']=digest
+    return {'opr':opr,'orq':row['orq'],'delivery':row['delivery'],'manifest_sha256':row['manifest'],'sha256':digests[0] if len(digests)==1 else row['manifest'],'content_digests':digests,'receipts':public}
 
 def sweep(c,root):
     for folder in sorted((root/'intake').glob('*/*.ready')):

@@ -24,6 +24,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from engine import LANES, change, cycle, db, event, init, now, paperless_identity, stage
 from paperless import Paperless
+from runtime import allowed_hosts, bind_host
 
 APP=Path(__file__).resolve().parent
 MODULES=('current','historical','records','media','render_auto','archive_auto','backup_auto')
@@ -109,7 +110,7 @@ def serve(root,port,launch=False):
             self.send_response(code);self.send_header('Content-Type',typ);self.send_header('Content-Length',str(len(body)))
             self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self.wfile.write(body)
         def allowed_host(self):
-            return self.headers.get('Host') in (f'127.0.0.1:{port}',f'localhost:{port}')
+            return self.headers.get('Host') in allowed_hosts(port)
         def operator(self):
             if not admin:return True
             expected='Basic '+base64.b64encode(('operator:'+admin).encode()).decode()
@@ -195,6 +196,9 @@ def serve(root,port,launch=False):
                     from media_bridge import handoff
                     return self.send(200,json.dumps(handoff(root,action['op'])).encode(),'application/json')
                 if self.path=='/api/workflow':
+                    if isinstance(action,dict):
+                        action.pop('interactive',None)
+                        action['via']='http'
                     result=controls.act(root,action);jobwake.set()
                     return self.send(200,json.dumps(result).encode(),'application/json')
                 if self.path=='/api/modules':
@@ -213,7 +217,7 @@ def serve(root,port,launch=False):
                 else:return self.send_error(404)
                 wake.set(); self.send(200,b'{}','application/json')
             except Exception as e:self.send(400,json.dumps({'error':str(e)}).encode(),'application/json')
-    server=ThreadingHTTPServer(('127.0.0.1',port),Handler)
+    server=ThreadingHTTPServer((bind_host(),port),Handler)
     jobwake=threading.Event()
     def heavy_worker():
         while not stop.is_set():

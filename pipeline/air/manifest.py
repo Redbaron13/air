@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from pipeline.air.journal import Journal
+from pipeline.air.naming import validate_public_text
 from pipeline.air.paths import journal_path
 from pipeline.air.tags import display_tag
 
@@ -28,7 +29,8 @@ def build_manifest(root: Path) -> dict:
             tags = []
             for name in journal.tags_for(asset["temp_id"]):
                 override = journal.override_for(asset["temp_id"], name)
-                tags.append(display_tag(name, dict(override) if override else None))
+                tags.append(validate_public_text(display_tag(name, dict(override) if override else None), role="description"))
+            validate_public_text(asset["alt_text"], role="description")
             record = {
                 "temp_id": asset["temp_id"],
                 "compiled_id": asset["compiled_id"],
