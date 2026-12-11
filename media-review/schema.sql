@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS media_items (
   media_type           TEXT NOT NULL CHECK (media_type IN ('photo','video','render','hyperlapse','report','other')),
   project_slug         TEXT,
   loc_id               TEXT,
-  shoot_id             TEXT,                             -- YYMMDD or YYYY-MM-DD
+  location_id          TEXT,                             -- random place code: type 1 A#a#/a#A#/a#a#/A#A# or type 2 #a#A/#A#a/#aA#/#Aa#
+  shoot_id             TEXT,                             -- sequential AA## or ##AA for that location and year; legacy dates still queryable
   location_label       TEXT,
   capture_datetime     TEXT,                             -- ISO-8601
   description          TEXT NOT NULL DEFAULT '',
@@ -53,6 +54,7 @@ CREATE INDEX IF NOT EXISTS ix_media_items_project_slug     ON media_items(projec
 CREATE INDEX IF NOT EXISTS ix_media_items_location_label   ON media_items(location_label);
 CREATE INDEX IF NOT EXISTS ix_media_items_shoot_id         ON media_items(shoot_id);
 CREATE INDEX IF NOT EXISTS ix_media_items_loc_id           ON media_items(loc_id);
+CREATE INDEX IF NOT EXISTS ix_media_items_location_id      ON media_items(location_id);
 
 -- ---------------------------------------------------------------------------
 -- review_notes: append-only bot notes, 1-to-many per item
@@ -218,6 +220,25 @@ END;
 CREATE TRIGGER IF NOT EXISTS media_items_fts_ad AFTER DELETE ON media_items BEGIN
   DELETE FROM media_fts WHERE item_id = OLD.item_id;
 END;
+
+-- Place and shoot registries. Merged locations stay as rows so the old code remains auditable.
+CREATE TABLE IF NOT EXISTS place_locations (
+  location_id    TEXT PRIMARY KEY,
+  normalized_key TEXT NOT NULL,
+  location_label TEXT NOT NULL,
+  pattern_type   INTEGER NOT NULL CHECK (pattern_type IN (1, 2)),
+  created_at     TEXT NOT NULL,
+  merged_into    TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_place_locations_key ON place_locations(normalized_key) WHERE merged_into IS NULL;
+
+CREATE TABLE IF NOT EXISTS place_shoots (
+  location_id TEXT NOT NULL,
+  shoot_id    TEXT NOT NULL,
+  year        INTEGER NOT NULL,
+  created_at  TEXT NOT NULL,
+  PRIMARY KEY (location_id, year, shoot_id)
+);
 
 CREATE TRIGGER IF NOT EXISTS review_notes_fts_ai AFTER INSERT ON review_notes BEGIN
   UPDATE media_fts

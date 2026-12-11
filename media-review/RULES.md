@@ -16,6 +16,7 @@ MR=media-review/bin/media-review
 4. **No PPI IDs yet.** Never mint or fill `pp_id`. Leave it blank until Kevin approves PPI v1.3.
 5. **Privacy.** Brand and location names are allowed when `location_label` records them as places (for example Embark at East Orange Station, ShopRite, Milltown, I-280, East Orange, North Munn Ave). Never imply client status or endorsement. Never put GPS coordinates, device serials, MAC addresses, setup codes, house numbers, or private street addresses in descriptions, location labels, file names, tags, notes, or vault pages.
 6. **Clearance is not yours to grant.** Only record a Cody clearance that Cody actually issued. Otherwise use `needs-cody`, `unchecked`, or the matching status.
+7. **Place and shoot codes.** `location_id` is the random place code. `shoot_id` for a new row is the next `AA##` or `##AA` code for that place and calendar year. Reuse the place when the location label matches. Do not mint these codes by hand in a bot submission; leave them blank and let ingest assign them. A person regroups with `regroup` or `merge-locations` (`--owner-myra`, a reason, and `--actor`). That writes the audit log and does not change the file path.
 
 ## Examples (copy and paste)
 

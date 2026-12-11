@@ -27,7 +27,9 @@ CREATE TABLE IF NOT EXISTS assets (
     staging_path TEXT,
     original_store TEXT,
     agreement_score DOUBLE PRECISION,
-    approval_state TEXT
+    approval_state TEXT,
+    place_code TEXT,
+    shoot_code TEXT
 );
 
 CREATE TABLE IF NOT EXISTS filename_history (
@@ -104,7 +106,8 @@ CREATE TABLE IF NOT EXISTS locations (
     latitude DOUBLE PRECISION,
     longitude DOUBLE PRECISION,
     confidence DOUBLE PRECISION NOT NULL,
-    status TEXT NOT NULL
+    status TEXT NOT NULL,
+    place_code TEXT
 );
 
 CREATE TABLE IF NOT EXISTS before_after_candidates (

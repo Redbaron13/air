@@ -30,6 +30,24 @@ Titles, file names, and metadata may include brand and location names when they 
 
 Private street addresses, house numbers, GPS coordinates, device serials, MAC addresses, and setup codes stay excluded. Rendered derivatives still drop GPS and serial tags. Public website manifests still omit GPS and street address fields.
 
+## Place codes and shoot codes
+
+`location_id` is a random 4-character code for one established place. It is not a timeline.
+
+* Type 1, letter-first: `A#a#`, `a#A#`, `a#a#`, or `A#A#`. Example: `K4p2`.
+* Type 2, digit-first: `#a#A`, `#A#a`, `#aA#`, or `#Aa#`. Example: `4Kp2`.
+
+A new photo or video reuses that code when its normalized place name matches a place already in the catalog, or when the AIR pipeline cluster (`L` plus 6 characters) already has a `place_code`. Otherwise it gets a new code that is not already taken. The pipeline cluster id stays on the asset. Compiled filenames still use it. `place_code` is the public `location_id`.
+
+`shoot_id` numbers the visits at that place in one calendar year. String sort is the same order as assignment.
+
+* Type 1 places use `AA##`, from `AA01` through `AA99`, then `AB01`.
+* Type 2 places use `##AA`, from `01AA` through `01ZZ`, then `02AA`.
+
+The same place on a later visit, or in another year, keeps the `location_id` and takes the next `shoot_id` for that year. Captures within 600 seconds are one visit and share a `shoot_id`. A date-shaped `shoot_id` from an older catalog row stays searchable and is not rewritten just because a place code is added.
+
+`regroup` and `merge-locations` on `media-review/bin/media-review` move items between codes. The AIR journal has `regroup_assets` for the same job. Both append an audit row and leave the source path and file bytes unchanged. Production cutover stays off.
+
 ## Media-review catalog
 
 `media-review/` is the shared bot catalog owned by Myra Media Manager. Other bots query it read-only and append inbox findings or corrections with their bot name. It aligns with PPI v1.3 column names and does not mint PPI IDs. It can feed AIRFILE later. It does not activate production cutover. Runtime databases, inbox files, vault pages, and exports are gitignored.

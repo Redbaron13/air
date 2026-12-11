@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import catalog as C  # noqa: E402
 
 OWNER_COMMANDS = {"init", "ingest-inbox", "review-queue", "approve-submission",
-                  "reject-submission", "import-json", "export-all"}
+                  "reject-submission", "import-json", "export-all", "regroup", "merge-locations"}
 
 
 def _print_rows(rows: list[dict]) -> None:
@@ -146,6 +146,23 @@ def build_parser() -> argparse.ArgumentParser:
     ex = sub.add_parser("export-all", help="[Myra] regenerate vault, CSV and Notion payload")
     ex.add_argument("--owner-myra", action="store_true")
     ex.add_argument("--json", action="store_true")
+
+    rg = sub.add_parser("regroup", help="[Myra] move items onto a location_id and/or shoot_id")
+    rg.add_argument("--owner-myra", action="store_true")
+    rg.add_argument("--item", action="append", required=True)
+    rg.add_argument("--location-id")
+    rg.add_argument("--shoot-id")
+    rg.add_argument("--actor", default="myra")
+    rg.add_argument("--reason", required=True)
+    rg.add_argument("--json", action="store_true")
+
+    mg = sub.add_parser("merge-locations", help="[Myra] move every item from one location_id onto another")
+    mg.add_argument("--owner-myra", action="store_true")
+    mg.add_argument("--source", required=True)
+    mg.add_argument("--into", required=True)
+    mg.add_argument("--actor", default="myra")
+    mg.add_argument("--reason", required=True)
+    mg.add_argument("--json", action="store_true")
     return p
 
 
@@ -276,6 +293,17 @@ def main(argv=None) -> int:
                 for d in rep["invalid"]:
                     print("   bad  " + json.dumps(d, ensure_ascii=False))
             return 0 if not rep["invalid"] else 5
+
+        if args.cmd == "regroup":
+            res = C.regroup_items(paths, args.item, location_id=args.location_id, shoot_id=args.shoot_id,
+                                  actor=args.actor, reason=args.reason)
+            _out(res, args.json)
+            return 0
+
+        if args.cmd == "merge-locations":
+            res = C.merge_locations(paths, args.source, args.into, actor=args.actor, reason=args.reason)
+            _out(res, args.json)
+            return 0
 
         if args.cmd == "export-all":
             res = C.export_all(paths)

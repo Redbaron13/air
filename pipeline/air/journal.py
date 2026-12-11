@@ -92,6 +92,8 @@ CREATE TABLE IF NOT EXISTS assets (
     original_store TEXT,
     agreement_score REAL,
     approval_state TEXT,
+    place_code TEXT,
+    shoot_code TEXT,
     UNIQUE(sha256)
 );
 
@@ -180,7 +182,8 @@ CREATE TABLE IF NOT EXISTS locations (
     latitude REAL,
     longitude REAL,
     confidence REAL NOT NULL,
-    status TEXT NOT NULL
+    status TEXT NOT NULL,
+    place_code TEXT
 );
 
 CREATE TABLE IF NOT EXISTS before_after_candidates (

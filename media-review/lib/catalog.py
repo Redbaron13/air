@@ -48,7 +48,7 @@ SUBDIRS = (
 ITEM_COLUMNS = [
     "item_id", "src_id", "sha256", "pp_id", "source_system", "file_path",
     "original_source_path", "filename", "media_type", "project_slug", "loc_id",
-    "shoot_id", "location_label", "capture_datetime", "description", "shot_angle",
+    "location_id", "shoot_id", "location_label", "capture_datetime", "description", "shot_angle",
     "width_px", "height_px", "duration_s", "tags", "metadata_json", "qc_status",
     "clearance_status", "client_status", "privacy_flags", "kevin_approved",
     "review_status", "reviewed_by_bot", "reviewed_at", "updated_by", "updated_at",
@@ -69,14 +69,14 @@ ENUMS = {
 # Fields a bot may propose in a new finding or a correction patch.
 CONTENT_FIELDS = [
     "src_id", "sha256", "pp_id", "source_system", "file_path", "original_source_path",
-    "filename", "media_type", "project_slug", "loc_id", "shoot_id", "location_label",
+    "filename", "media_type", "project_slug", "loc_id", "location_id", "shoot_id", "location_label",
     "capture_datetime", "description", "shot_angle", "width_px", "height_px",
     "duration_s", "tags", "metadata_json", "qc_status", "clearance_status",
     "client_status", "privacy_flags", "kevin_approved", "review_status",
 ]
 NEW_REQUIRED = ["source_system", "file_path", "filename", "media_type"]
 NULLABLE_FIELDS = {"src_id", "sha256", "pp_id", "original_source_path", "project_slug",
-                   "loc_id", "shoot_id", "location_label", "capture_datetime",
+                   "loc_id", "location_id", "shoot_id", "location_label", "capture_datetime",
                    "shot_angle", "width_px", "height_px", "duration_s"}
 INT_FIELDS = {"width_px", "height_px"}
 FLOAT_FIELDS = {"duration_s"}
@@ -632,7 +632,7 @@ def _matches_filters(rec: dict, f: dict) -> bool:
     loc = f.get("location")
     if loc:
         l = loc.lower()
-        if not ((rec.get("location_label") or "").lower().find(l) >= 0 or (rec.get("loc_id") or "").lower() == l):
+        if not ((rec.get("location_label") or "").lower().find(l) >= 0 or (rec.get("loc_id") or "").lower() == l or (rec.get("location_id") or "").lower() == l):
             return False
     if f.get("ppid") and not (rec.get("pp_id") or "").lower().startswith(f["ppid"].lower()):
         return False
@@ -675,8 +675,8 @@ def query(paths: Paths, filters: dict, limit: int = 50, include_inbox: bool = Tr
                 where.append(f"LOWER(m.{col}) LIKE LOWER(?)")
                 params.append(val + "%")
         if filters.get("location"):
-            where.append("(LOWER(m.location_label) LIKE LOWER(?) OR LOWER(m.loc_id) = LOWER(?))")
-            params += ["%" + filters["location"] + "%", filters["location"]]
+            where.append("(LOWER(m.location_label) LIKE LOWER(?) OR LOWER(m.loc_id) = LOWER(?) OR LOWER(COALESCE(m.location_id,'')) = LOWER(?))")
+            params += ["%" + filters["location"] + "%", filters["location"], filters["location"]]
         if filters.get("ppid"):
             where.append("LOWER(m.pp_id) LIKE LOWER(?)")
             params.append(filters["ppid"] + "%")
@@ -754,6 +754,8 @@ def _insert_item(conn, fields: dict, reviewed_by: str, reviewed_at: str | None, 
                  action="insert") -> str:
     now = utc_now()
     item_id = new_id()
+    import places
+    fields = places.assign_fields(conn, dict(fields))
     row = {c: None for c in ITEM_COLUMNS}
     row.update({k: v for k, v in fields.items() if k in ITEM_COLUMNS})
     defaults = {"description": "", "tags": "", "metadata_json": "{}", "qc_status": "not-checked",
@@ -1076,7 +1078,7 @@ def build_vault(paths: Paths, items, notes, subs, stamp: str) -> dict[str, str]:
     # items
     for it in items:
         slug = shoot_slug(it)
-        fm_keys = ["item_id", "pp_id", "src_id", "sha256", "project_slug", "shoot_id", "loc_id",
+        fm_keys = ["item_id", "pp_id", "src_id", "sha256", "project_slug", "location_id", "shoot_id", "loc_id",
                    "location_label", "media_type", "shot_angle", "qc_status", "clearance_status",
                    "client_status", "kevin_approved", "review_status", "reviewed_by_bot", "reviewed_at",
                    "updated_by", "updated_at"]
@@ -1239,7 +1241,7 @@ def build_csv(items) -> str:
 
 NOTION_PROPS = {
     "item_id": "title", "filename": "rich_text", "pp_id": "rich_text", "src_id": "rich_text",
-    "sha256": "rich_text", "project_slug": "select", "shoot_id": "select", "loc_id": "select",
+    "sha256": "rich_text", "project_slug": "select", "location_id": "rich_text", "shoot_id": "select", "loc_id": "select",
     "location_label": "rich_text", "media_type": "select", "shot_angle": "select",
     "qc_status": "select", "clearance_status": "select", "client_status": "select",
     "review_status": "select", "kevin_approved": "checkbox", "description": "rich_text",
@@ -1300,3 +1302,13 @@ def export_all(paths: Paths) -> dict:
                 "outputs": [{"target": t, "row_count": n, "sha256": s, "path": w} for t, n, s, w in results]}
     finally:
         conn.close()
+
+
+def regroup_items(paths, item_ids, **kwargs):
+    import places
+    return places.regroup_items(paths, item_ids, **kwargs)
+
+
+def merge_locations(paths, source_id, target_id, **kwargs):
+    import places
+    return places.merge_locations(paths, source_id, target_id, **kwargs)

@@ -99,7 +99,9 @@ def group_location(root: Path) -> dict:
             for member in members:
                 journal.update_asset(member["temp_id"], location_id=location_id, location_confidence=1.0)
             assigned += len(members)
-        return {"assigned": assigned, "held": held}
+        from pipeline.air.place_assign import assign_place_and_shoots
+        codes = assign_place_and_shoots(journal)
+        return {"assigned": assigned, "held": held, "place_codes": codes["locations"], "shoot_codes": codes["shoots"]}
     finally:
         journal.close()
 
