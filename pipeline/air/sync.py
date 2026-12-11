@@ -1,9 +1,13 @@
-"""Copy the SQLite journal into Postgres. Neon is a separate optional target."""
+"""Copy the SQLite journal into Postgres.
+
+Supabase, Neon, Cloud SQL, and any other Postgres database use the provider
+selection in pipeline.adapters. The SQL snapshot is unchanged. `sync --neon`
+still reads NEON_DATABASE_URL.
+"""
 
 from __future__ import annotations
 
 import json
-import os
 import re
 from pathlib import Path
 
@@ -61,9 +65,9 @@ def snapshot(journal: Journal) -> dict[str, list[dict]]:
 
 
 def database_url(neon: bool) -> str | None:
-    if neon:
-        return os.environ.get("NEON_DATABASE_URL") or None
-    return os.environ.get("DATABASE_URL") or None
+    from pipeline.adapters.database import resolve_sync_url
+
+    return resolve_sync_url(neon=neon)
 
 
 def sync_library(root: Path, neon: bool = False) -> dict:
@@ -73,7 +77,13 @@ def sync_library(root: Path, neon: bool = False) -> dict:
     finally:
         journal.close()
     url = database_url(neon)
-    target = "neon" if neon else "postgres"
+    if neon:
+        target = "neon"
+    else:
+        from pipeline.adapters.database import select_database
+
+        selected = select_database()
+        target = selected.provider if selected.dialect == "postgres" else "postgres"
     if not url:
         return {"status": "skipped", "target": target, "reason": f"{target} url is not set", "tables": {name: len(rows) for name, rows in payload.items()}}
     applied = _apply(url, payload)

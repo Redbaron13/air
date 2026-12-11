@@ -1,0 +1,61 @@
+# Provider configuration
+
+AIR business rules, validation, PPI column names, and the AIRFILE production hold stay in the application modules. Database and object storage are selected with environment variables. No provider SDK is required to choose a database. Postgres providers all use a libpq connection string.
+
+Production cutover is unchanged: leave `AIRFILE_MODE` unset or set it to `pilot` until Kevin approves the paired inventory.
+
+## Database
+
+| `AIR_DATABASE_PROVIDER` | Connection variable | What it uses |
+|---|---|---|
+| `sqlite` (default when `DATABASE_URL` is empty) | `AIR_SQLITE_PATH` optional | Local SQLite journal. `pipeline/air/journal.py` remains the offline system of record. |
+| `postgres` | `DATABASE_URL` | Any Postgres, including the Compose service in `docker-compose.yml`. |
+| `supabase` | `SUPABASE_DB_URL` | Supabase Postgres pooler or direct connection. |
+| `neon` | `NEON_DATABASE_URL` | Neon. `python3 -m pipeline.air sync --neon` still reads this variable directly. |
+| `cloudsql` | `CLOUDSQL_DATABASE_URL` | Google Cloud SQL for PostgreSQL, including a `/cloudsql/PROJECT:REGION:INSTANCE` host. |
+
+Examples, with placeholders only:
+
+```sh
+# Local Compose Postgres
+AIR_DATABASE_PROVIDER=postgres
+DATABASE_URL=postgresql://bam_admin:local-dev-only@127.0.0.1:5432/bam_media_factory
+
+# Supabase
+AIR_DATABASE_PROVIDER=supabase
+SUPABASE_DB_URL=postgresql://postgres.PROJECT_REF:PASSWORD@aws-0-REGION.pooler.supabase.com:6543/postgres
+
+# Neon
+AIR_DATABASE_PROVIDER=neon
+NEON_DATABASE_URL=postgresql://USER:PASSWORD@ep-EXAMPLE.REGION.aws.neon.tech/neondb?sslmode=require
+
+# Cloud SQL
+AIR_DATABASE_PROVIDER=cloudsql
+CLOUDSQL_DATABASE_URL=postgresql://USER:PASSWORD@/DATABASE?host=/cloudsql/PROJECT:REGION:INSTANCE
+```
+
+`pipeline/air/sync.py` copies the same snapshot into whichever Postgres URL is selected. It does not import a Supabase, Neon, or Google client. An unset URL skips the remote copy and leaves the SQLite journal in place.
+
+## Storage and backup
+
+| `AIR_STORAGE_PROVIDER` | Variables | What it uses |
+|---|---|---|
+| `filesystem` (default when no bucket is set) | `AIR_STORAGE_ROOT` | Local or NAS directory. |
+| `s3` | `S3_BUCKET`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | AWS S3 or any S3-compatible API. Cloudflare R2 uses the same adapter through `R2_BUCKET`, `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY`. |
+| `gcs` | `GCS_BUCKET`, optional `GCS_BEARER_TOKEN` | Google Cloud Storage through the storage adapter. |
+
+Public derivative publication still checks the approved SHA-256 before and after the upload. Setting `AIR_STORAGE_PROVIDER=filesystem` keeps those derivatives on disk even if R2 variables are present. AIRFILE tier A and tier B backup directories remain `AIRFILE_BACKUP_A` and `AIRFILE_BACKUP_B`. Ordinary tier B can still use the pinned restic repository. Those backup targets are not replaced by the public-object adapter.
+
+## Runtime
+
+The review console reads `PORT` and listens on `0.0.0.0`. The AIRFILE desk and private OPRA console bind to `127.0.0.1` unless `AIRFILE_BIND_HOST` is set. `0.0.0.0` is for a container whose platform supplies the network boundary. `AIRFILE_ALLOWED_HOSTS` is a comma-separated host list checked against the `Host` header. Localhost stays allowed.
+
+| Runtime | How to start |
+|---|---|
+| Local desk | `./airfile-run desk --state /absolute/state serve` |
+| Local review console | `bun install --frozen-lockfile && bun run dev` |
+| Compose Postgres and Redis | `docker compose up -d` |
+| Cloud Run review console | `deploy/Dockerfile.review`, set `PORT` |
+| Cloud Run or any container job | `deploy/Dockerfile`, command override, `AIRFILE_MODE=pilot` |
+
+`deploy/Dockerfile` does not set production mode. Do not put passwords, tokens, or API keys in either image.
