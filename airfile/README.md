@@ -92,7 +92,9 @@ Keep **one code repository** for the worker, Paperless adapter, frontend, schema
 | IntakeTag | One internal UUIDv7 per file arrival. A rescan of the same closed batch reuses the existing receipt. |
 | content_id | SHA-256 of bytes. Exact duplicate detection and integrity verification. |
 | Operation ID | One durable internal UUIDv7 per logical unit of work. Its filing operation survives queue restarts and remote timeouts. It also identifies the Paperless submission. |
-| DOCID / version / ASN | Human document family, revision label, and physical paper reference. V01 owns the ASN; later revisions retain the DOCID. |
+| DOCID / version / ASN | Human document family, revision label, and physical paper reference. V01 owns the ASN; later revisions retain the DOCID. December 11, 2026: inventory Paperless ASNs first, pre-reserve the serial at label print, and bind it on the first verified scan. |
+| OPR | One private record per received production. Member bytes are deduplicated by SHA-256 underneath. |
+| Place code / shoot code | Public `location_id` and sequential `shoot_id` live on the media-review catalog and the AIR journal (`place_code`, `shoot_code`). They are not DOC, ASN, or OPR values, and assigning them does not change `AIRFILE_MODE`. |
 | External mapping | Store target instance, API task UUID, remote document ID, verified digest and time. Archive jobs also retain the target UUID, protected digest and scratch restore evidence. |
 
 Production additions worth making are a versioned source-profile table (owner, domain, connector, routing rules and permissions), a workflow-definition table, and a bounded retry/event journal. Keep these in the operational registry; introduce separate databases only for a concrete access or ownership boundary. Preserve existing AIRFILE identifiers for TMP, WEBID, ORQ, OPR and ARC.

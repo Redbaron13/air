@@ -90,8 +90,9 @@ class WorkflowTests(unittest.TestCase):
                 drop=priv/'intake'/q/'release-1.ready';drop.mkdir(parents=True)
                 (drop/'restricted-note.txt').write_text('same synthetic record')
             private_opra.sweep(c,priv);private_opra.sweep(c,priv)
-            self.assertEqual(c.execute('SELECT count(*) FROM records').fetchone()[0],1)
-            self.assertEqual(c.execute('SELECT count(DISTINCT orq),count(*) FROM receipts').fetchone()[:],(2,2))
+            self.assertEqual(c.execute('SELECT count(*) FROM records').fetchone()[0],2)
+            self.assertEqual(c.execute('SELECT count(*) FROM content').fetchone()[0],1)
+            self.assertEqual(c.execute('SELECT count(DISTINCT opr),count(*) FROM receipts').fetchone()[:],(2,2))
             self.assertNotIn('restricted-note',json.dumps(overview(self.r)))
             with self.assertRaisesRegex(ValueError,'private'):stage(self.r,drop,'current','scanner','bad')
     def test_image_delivery_hash_and_revocation(self):

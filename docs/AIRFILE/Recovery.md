@@ -96,6 +96,10 @@ git clone /mnt/recovery/air-full.bundle /srv/lab/air-from-bundle
 git worktree add --detach /srv/lab/air-previous KNOWN_GOOD_COMMIT
 ```
 
+## Deletion and break-glass
+
+Do not delete source bytes because a backup job completed. Retirement is allowed for a manifest only when each file's backup SHA-256 and offsite restore readback equal that file's SHA-256. Otherwise the file stays. `KevinBaron` may bypass the blocker from an interactive session after the warnings and the `BREAK-GLASS` confirmation bound to the manifest digest. The HTTP desk, bots, and service accounts cannot call that bypass. `deletion_audit` rejects updates and deletes. The bypass does not set `AIRFILE_MODE=production`.
+
 Use a new bundle filename per generation. A code rollback selects a reviewed worktree. Keep a matching state checkpoint separately. Check database/schema compatibility on a clone before attaching any older binary; a successful Git checkout says nothing about application data. The commit history does not contain operation databases, private records or backup keys.
 
 ## Service operation

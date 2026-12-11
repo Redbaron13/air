@@ -1,6 +1,6 @@
 # AIRFILE operator project
 
-**Version 3.0.0 · December 8, 2026.** Open this directory as an Obsidian vault. Start with a disposable run of `./airfile-run demo --open` from the repository root.
+**Version 3.0.0 · December 8, 2026.** Open this directory as an Obsidian vault. Start with a disposable run of `./airfile-run demo --open` from the repository root. December 11, 2026 rules are in [the decision record](../DECISIONS-2026-12-11.md). They do not activate production cutover.
 
 | Your task | Open |
 |---|---|

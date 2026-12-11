@@ -95,10 +95,19 @@ class Operations(unittest.TestCase):
             for i in (1,2):
                 orq=private_opra.request(c,"req"+str(i),"Agency "+str(i))
                 private_opra.receive(c,private,orq,"first",source,"Custodian "+str(i))
-            opr=c.execute("SELECT opr FROM records").fetchone()[0]
-            result=private_opra.verify(c,private,opr)
-            self.assertEqual({x["sender"] for x in result["receipts"]},{"Custodian 1","Custodian 2"})
-            self.assertFalse(repository.lookup(self.root,opr)["receipts"])
+            oprs=[row[0] for row in c.execute("SELECT opr FROM records ORDER BY opr")]
+            self.assertEqual(len(oprs),2)
+            self.assertEqual(c.execute("SELECT count(*) FROM content").fetchone()[0],1)
+            senders=set()
+            digests=set()
+            for opr in oprs:
+                result=private_opra.verify(c,private,opr)
+                self.assertEqual(len(result["receipts"]),1)
+                senders.add(result["receipts"][0]["sender"])
+                digests.update(result["content_digests"])
+                self.assertFalse(repository.lookup(self.root,opr)["receipts"])
+            self.assertEqual(senders,{"Custodian 1","Custodian 2"})
+            self.assertEqual(len(digests),1)
 
     def test_wrong_approver_fails_before_queuing(self):
         with patch.dict(os.environ,{"AIRFILE_RESTORE_SECRET":"unit-secret"}):

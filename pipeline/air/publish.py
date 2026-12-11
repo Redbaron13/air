@@ -27,7 +27,7 @@ def _credentials() -> dict | None:
 
 
 def publish(root: Path) -> dict:
-    creds = _credentials()
+    creds = None if (os.environ.get("AIR_STORAGE_PROVIDER") or "").strip().lower() == "filesystem" else _credentials()
     journal = Journal(journal_path(root))
     try:
         copies = journal.query("SELECT * FROM asset_copies")
@@ -46,10 +46,11 @@ def publish(root: Path) -> dict:
             if source.resolve() != dest.resolve():
                 shutil.copy2(source, dest)
             staged += 1
-        if creds is None:
+        provider = (os.environ.get("AIR_STORAGE_PROVIDER") or "").strip().lower()
+        if creds is None and provider != "gcs" and provider != "s3":
             return {
                 "status": "skipped",
-                "reason": "R2 credentials are not set",
+                "reason": "R2 credentials are not set" if not provider else "filesystem storage keeps derivatives local",
                 "watermarked_local": staged,
                 "originals_local": len(originals),
             }
@@ -57,7 +58,12 @@ def publish(root: Path) -> dict:
             JOIN public_copy_approvals p ON p.copy_id=c.copy_id AND p.digest=c.sha256 AND p.object_key=c.object_key
             JOIN assets a ON a.temp_id=c.temp_id
             WHERE a.approval_state IN ('APPROVED','AUTO_ACCEPTED') AND lower(a.rights_status)='cleared' AND coalesce(a.alt_text,'')!=''""")
-        uploaded = _upload(creds, approvals)
+        if provider in {"s3", "gcs"}:
+            from pipeline.adapters.storage import build_storage, select_storage
+
+            uploaded = _upload_storage(build_storage(select_storage()), approvals)
+        else:
+            uploaded = _upload(creds, approvals)
         return {"status":"uploaded", "public_objects":uploaded, "private_originals":0,
                 "withheld":len(copies)-len(approvals), "verified":True}
     finally:
@@ -76,6 +82,22 @@ def approve_copy(root: Path, copy_id: str, digest: str, reason: str) -> dict:
                         (copy_id,digest,item["object_key"],reason,getpass.getuser()))
         return {"approved_copy":copy_id,"sha256":digest}
     finally:journal.close()
+
+
+def _upload_storage(storage, copies):
+    count = 0
+    for copy in copies:
+        key = copy["object_key"]
+        if not key.startswith("bam/web/stills/") or ".." in key.split("/"):
+            raise ValueError("Unexpected public object key.")
+        data = Path(copy["path"]).read_bytes()
+        if hashlib.sha256(data).hexdigest() != copy["sha256"]:
+            raise ValueError("Staged derivative differs from public approval.")
+        storage.put_bytes(key, data)
+        if hashlib.sha256(storage.get_bytes(key)).hexdigest() != copy["sha256"]:
+            raise RuntimeError("Remote public derivative failed SHA-256 verification.")
+        count += 1
+    return count
 
 
 def _upload(creds, copies):

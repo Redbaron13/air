@@ -24,7 +24,8 @@ def serve_private(root,port):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):pass
         def permit(self):
-            if self.headers.get('Host') not in (f'localhost:{port}',f'127.0.0.1:{port}'):
+            from runtime import allowed_hosts
+            if self.headers.get('Host') not in allowed_hosts(port):
                 self.send_error(403);return False
             if hmac.compare_digest(auth,self.headers.get('Authorization','')):return True
             self.send_response(401);self.send_header('WWW-Authenticate','Basic realm="AIRFILE private OPRA"');self.end_headers();return False
@@ -87,7 +88,8 @@ def serve_private(root,port):
                 (root/'intake'/orq).mkdir(mode=0o700,exist_ok=True)
                 wake.set();self.send_response(303);self.send_header('Location','/?request='+quote(orq));self.end_headers()
             except (KeyError,ValueError) as e:self.send_error(400,str(e))
-    server=ThreadingHTTPServer(('127.0.0.1',port),Handler)
+    from runtime import bind_host
+    server=ThreadingHTTPServer((bind_host(),port),Handler)
     t=threading.Thread(target=worker,daemon=True);t.start()
     try:server.serve_forever()
     finally:stop.set();wake.set();server.server_close();t.join(2)

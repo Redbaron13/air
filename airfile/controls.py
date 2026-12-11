@@ -61,6 +61,9 @@ def act(root,p):
         if action=='void':
             if not c.execute("UPDATE labels SET status='void' WHERE doc=? AND status='reserved'",(p['doc'],)).rowcount:raise ValueError('Only unused reservations can be voided.')
             event(c,p['doc'],'void','Paper label voided.');return {}
+        if action=='retire':
+            import deletion
+            return deletion.retire(root,c,p)
         if action=='retry-job':
             if not c.execute("UPDATE jobs SET status='queued',error=NULL WHERE id=? AND status='failed'",(p['id'],)).rowcount:raise ValueError('Job is not failed.')
             return {}

@@ -65,7 +65,8 @@ def init(root):
     with contextlib.closing(db(root)) as c, c:
         c.executescript(SCHEMA)
         import workflows, managed, media_ids, similarity, exchange, products
-        c.executescript(labels.SCHEMA + workflows.SCHEMA + managed.SCHEMA + media_ids.SCHEMA + similarity.SCHEMA + exchange.SCHEMA + products.SCHEMA)
+        import deletion
+        c.executescript(labels.SCHEMA + workflows.SCHEMA + managed.SCHEMA + media_ids.SCHEMA + similarity.SCHEMA + exchange.SCHEMA + products.SCHEMA + deletion.SCHEMA)
         c.execute("CREATE TABLE IF NOT EXISTS manifest_cache(path TEXT PRIMARY KEY,signature TEXT NOT NULL)")
         bamid.setup_client(c,[r[0] for r in c.execute('SELECT doc FROM families')])
         c.executemany('INSERT OR IGNORE INTO settings VALUES(?,?)',[(k,'0') for k in ('render_auto','archive_auto','backup_auto')])
@@ -133,7 +134,7 @@ def verified_copy(root,path,h):
         finally: tmp_path.unlink(missing_ok=True)
     elif sha(obj)!=h: raise ValueError('Existing preserved copy differs from registry.')
     return obj
-def register(c,bid,entry,context,family,scanner_image=False):
+def register(c,bid,entry,context,family,scanner_image=False,verified_scan=False):
     rel,h=entry['path'],entry['hash']
     suffix=Path(rel).suffix.lower()
     kind='record' if suffix in DOCS or scanner_image else 'media' if suffix in MEDIA else 'unknown'
@@ -151,6 +152,7 @@ def register(c,bid,entry,context,family,scanner_image=False):
                 if not row:
                     label=c.execute("SELECT asn FROM labels WHERE doc=? AND status='reserved'",(family,)).fetchone()
                     if not label:raise ValueError('Unknown or unavailable DOCID: '+family)
+                    if not verified_scan:raise ValueError('Reserved serials bind on the first verified scan.')
                     c.execute('INSERT INTO families VALUES(?,?)',(label[0],family))
                     c.execute("UPDATE labels SET status='bound',first_hash=? WHERE doc=?",(h,family))
                     row=label
@@ -213,7 +215,7 @@ def ingest(c,root,m,lane):
                         c.execute('INSERT OR REPLACE INTO intake_holds VALUES(?,?,?)',(bid,str(rel),'Changed scan for '+scanned+'. Inspect the scan and approve this version.'))
                         event(c,bid,'review',str(rel)+': changed barcode scan')
                         continue
-                register(c,bid,item,source,scanned or data.get('family'),scanner_image)
+                register(c,bid,item,source,scanned or data.get('family'),scanner_image,verified_scan=bool(scanned))
         except Exception as exc:
             with c:
                 c.execute('INSERT OR REPLACE INTO intake_holds VALUES(?,?,?)',(bid,str(rel),str(exc)))
