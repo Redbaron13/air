@@ -43,6 +43,15 @@ def _shoots_for(conn, location_id: str, year: int) -> list[str]:
     return [row["shoot_id"] for row in rows]
 
 
+def _rebalance(conn, location_id: str, actor: str) -> None:
+    rows = _dated_rows(conn, location_id)
+    if not rows:
+        return
+    moments = [ids.parse_capture(row["capture_datetime"]) for row in rows]
+    codes = ids.shoot_ids_for_moments(moments)
+    _apply_shoot_codes(conn, location_id, rows, moments, codes, actor)
+
+
 def _remember_shoot(conn, location_id: str, shoot_id: str, year: int) -> None:
     conn.execute(
         "INSERT OR IGNORE INTO place_shoots(location_id, shoot_id, year, created_at) VALUES (?,?,?,?)",
@@ -68,8 +77,60 @@ def _matching_shoot(conn, location_id: str, capture: str | None, year: int) -> s
     return None
 
 
+def _dated_rows(conn, location_id: str) -> list[dict]:
+    rows = []
+    for row in conn.execute(
+        "SELECT item_id, capture_datetime, shoot_id, file_path FROM media_items WHERE location_id = ?",
+        (location_id,),
+    ):
+        if ids.is_legacy_shoot(row["shoot_id"]):
+            continue
+        if ids.parse_capture(row["capture_datetime"]) is None:
+            continue
+        rows.append(row)
+    return rows
+
+
+def _apply_shoot_codes(conn, location_id: str, rows: list[dict], moments: list, codes: list[str], actor: str) -> None:
+    for row, code in zip(rows, codes):
+        year = ids.calendar_year(row["capture_datetime"]) or moments[0].year
+        _remember_shoot(conn, location_id, code, year)
+        if row["shoot_id"] == code:
+            continue
+        before = {"location_id": location_id, "shoot_id": row["shoot_id"], "file_path": row["file_path"]}
+        conn.execute(
+            "UPDATE media_items SET shoot_id = ?, updated_by = ?, updated_at = ? WHERE item_id = ?",
+            (code, actor, C.utc_now(), row["item_id"]),
+        )
+        C._audit(
+            conn, "shoot-order", item_id=row["item_id"], before=before,
+            after={"location_id": location_id, "shoot_id": code, "file_path": row["file_path"]},
+            note="capture order", actor=actor,
+        )
+
+
+def _assign_shoot(conn, location_id: str, fields: dict) -> None:
+    explicit = fields.get("shoot_id")
+    if ids.is_legacy_shoot(explicit):
+        return
+    if explicit:
+        ids.validate_shoot_id(explicit)
+        moment = ids.resolve_timestamp(fields.get("capture_datetime"), fields.get("file_path"), fields.get("reviewed_at") or C.utc_now())
+        _remember_shoot(conn, location_id, explicit, moment.year)
+        return
+    moment = ids.resolve_timestamp(fields.get("capture_datetime"), fields.get("file_path"), fields.get("reviewed_at") or C.utc_now())
+    if not fields.get("capture_datetime"):
+        fields["capture_datetime"] = moment.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    rows = _dated_rows(conn, location_id)
+    moments = [ids.parse_capture(row["capture_datetime"]) for row in rows] + [moment]
+    codes = ids.shoot_ids_for_moments(moments)
+    _apply_shoot_codes(conn, location_id, rows, moments, codes[:-1], "myra")
+    fields["shoot_id"] = codes[-1]
+    _remember_shoot(conn, location_id, codes[-1], moment.year)
+
+
 def assign_fields(conn, fields: dict) -> dict:
-    """Fill location_id and, when shoot_id is empty, the next shoot code. Explicit legacy dates stay."""
+    """Fill location_id and, when shoot_id is empty, the capture-day shoot code."""
     label = fields.get("location_label")
     requested = fields.get("location_id")
     key = ids.normalize_location_key(label or "")
@@ -95,21 +156,7 @@ def assign_fields(conn, fields: dict) -> dict:
         else:
             location_id = current["location_id"]
     fields["location_id"] = location_id
-    shoot = fields.get("shoot_id")
-    if ids.is_legacy_shoot(shoot):
-        return fields
-    year = ids.calendar_year(fields.get("capture_datetime")) or ids.calendar_year(C.utc_now())
-    if shoot:
-        ids.validate_shoot_id(shoot, location_id)
-        _remember_shoot(conn, location_id, shoot, year)
-        return fields
-    reused = _matching_shoot(conn, location_id, fields.get("capture_datetime"), year)
-    if reused:
-        fields["shoot_id"] = reused
-        return fields
-    code = ids.next_shoot_id(_shoots_for(conn, location_id, year), ids.location_type(location_id))
-    _remember_shoot(conn, location_id, code, year)
-    fields["shoot_id"] = code
+    _assign_shoot(conn, location_id, fields)
     return fields
 
 
@@ -147,12 +194,14 @@ def regroup_items(paths, item_ids: list[str], *, location_id: str | None = None,
                 chosen = shoot_id or row["shoot_id"]
                 if ids.is_legacy_shoot(chosen):
                     chosen = None
-                year = ids.calendar_year(row["capture_datetime"]) or ids.calendar_year(C.utc_now())
                 if chosen:
-                    ids.validate_shoot_id(chosen, target)
+                    ids.validate_shoot_id(chosen)
+                    year = ids.calendar_year(row["capture_datetime"]) or ids.calendar_year(C.utc_now())
+                    _remember_shoot(conn, target, chosen, year)
                 else:
-                    chosen = ids.next_shoot_id(_shoots_for(conn, target, year), ids.location_type(target))
-                _remember_shoot(conn, target, chosen, year)
+                    placeholder = {"capture_datetime": row["capture_datetime"], "file_path": row["file_path"], "shoot_id": None}
+                    _assign_shoot(conn, target, placeholder)
+                    chosen = placeholder["shoot_id"]
                 conn.execute(
                     "UPDATE media_items SET location_id = ?, shoot_id = ?, updated_by = ?, updated_at = ? WHERE item_id = ?",
                     (target, chosen, actor, C.utc_now(), row["item_id"]),
@@ -183,32 +232,17 @@ def merge_locations(paths, source_id: str, target_id: str, *, actor: str = "myra
             if source is None or target is None:
                 raise C.CatalogError("both locations must already exist")
             rows = conn.execute("SELECT * FROM media_items WHERE location_id = ?", (source["location_id"],)).fetchall()
-            # Re-sequence onto the target pattern in capture order, one shoot per distinct old shoot.
-            ordered = sorted(rows, key=lambda row: (row["capture_datetime"] or "", row["item_id"]))
-            shoot_map: dict[tuple, str] = {}
-            for row in ordered:
-                year = ids.calendar_year(row["capture_datetime"]) or ids.calendar_year(C.utc_now())
-                old = row["shoot_id"] or ""
-                key = (year, old)
-                if key not in shoot_map:
-                    if old and not ids.is_legacy_shoot(old) and ids.location_type(target["location_id"]) == ids.location_type(source["location_id"]):
-                        try:
-                            ids.validate_shoot_id(old, target["location_id"])
-                            shoot_map[key] = old
-                        except ids.PlaceIdError:
-                            shoot_map[key] = ids.next_shoot_id(_shoots_for(conn, target["location_id"], year), ids.location_type(target["location_id"]))
-                    else:
-                        shoot_map[key] = ids.next_shoot_id(_shoots_for(conn, target["location_id"], year), ids.location_type(target["location_id"]))
-                    _remember_shoot(conn, target["location_id"], shoot_map[key], year)
+            for row in rows:
                 before = {"location_id": row["location_id"], "shoot_id": row["shoot_id"], "file_path": row["file_path"]}
                 conn.execute(
-                    "UPDATE media_items SET location_id = ?, shoot_id = ?, updated_by = ?, updated_at = ? WHERE item_id = ?",
-                    (target["location_id"], shoot_map[key], actor, C.utc_now(), row["item_id"]),
+                    "UPDATE media_items SET location_id = ?, updated_by = ?, updated_at = ? WHERE item_id = ?",
+                    (target["location_id"], actor, C.utc_now(), row["item_id"]),
                 )
                 C._audit(conn, "merge-locations", item_id=row["item_id"], before=before,
-                         after={"location_id": target["location_id"], "shoot_id": shoot_map[key], "file_path": row["file_path"]},
+                         after={"location_id": target["location_id"], "shoot_id": row["shoot_id"], "file_path": row["file_path"]},
                          note=reason.strip(), actor=actor)
                 moved.append(row["item_id"])
+            _rebalance(conn, target["location_id"], actor)
             conn.execute("UPDATE place_locations SET merged_into = ? WHERE location_id = ?", (target["location_id"], source["location_id"]))
             C._audit(conn, "merge-locations", before={"location_id": source["location_id"]},
                      after={"location_id": target["location_id"]}, note=reason.strip(), actor=actor)

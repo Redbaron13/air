@@ -6,7 +6,7 @@ Central record of reviewed photos and videos so bots stop re-reviewing the same 
 SQLite (WAL) + FTS5, Python 3 standard library only. Aligned with PPI v1.3 column names.
 Runtime `media_review.db`, `inbox/`, `vault/`, and `exports/` stay out of Git.
 
-`location_id` and `shoot_id` are assigned at ingest. The place code is random and reused for the same normalized location label. The shoot code is the next `AA##` or `##AA` value for that place and calendar year, and it sorts in shoot order. `regroup` and `merge-locations` are the owner commands a GUI can call. Both require `--reason`, record the actor, and do not change file paths. See `docs/DECISIONS-2026-12-11.md`.
+`location_id` and `shoot_id` are assigned at ingest. The place code is random and reused for the same normalized location label. The shoot code is taken from the capture day: `DDYS` in even years (`NG61` is the first visit on 11 December 2026) and `YDDS` in odd years (`7NG1` is the first visit on 11 December 2027). A plain sort of one year's codes follows the calendar, including when files are ingested out of order. `regroup` and `merge-locations` are the owner commands a GUI can call. Both require `--reason`, record the actor, and do not change file paths. See `docs/DECISIONS-2026-12-11.md`.
 
 Path: `media-review/` in this repository.
 

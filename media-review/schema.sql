@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS media_items (
   project_slug         TEXT,
   loc_id               TEXT,
   location_id          TEXT,                             -- random place code: type 1 A#a#/a#A#/a#a#/A#A# or type 2 #a#A/#A#a/#aA#/#Aa#
-  shoot_id             TEXT,                             -- sequential AA## or ##AA for that location and year; legacy dates still queryable
+  shoot_id             TEXT,                             -- DDYS even years, YDDS odd years; legacy dates still queryable
   location_label       TEXT,
   capture_datetime     TEXT,                             -- ISO-8601
   description          TEXT NOT NULL DEFAULT '',

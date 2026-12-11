@@ -8,24 +8,27 @@ not chronological.
 * Type 2 (digit-first) matches one of `#a#A`, `#A#a`, `#aA#`, `#Aa#`.
   Example: `4Kp2`.
 
-`shoot_id` is a 4-character code that increases inside one location and one
-calendar year. String sort matches assignment order.
+`shoot_id` is derived from the capture timestamp, not from ingestion order.
+Within one calendar year a plain string sort is chronological.
 
-* A type 1 location uses `AA##`, starting at `AA01`. The number runs `01`–`99`,
-  then the letters advance: `AA99` is followed by `AB01`.
-* A type 2 location uses `##AA`, starting at `01AA`. The letters run `AA`–`ZZ`,
-  then the number advances: `01ZZ` is followed by `02AA`.
+* `DD` encodes the day of year. `day_index = day_of_year - 1`, then
+  `DD = chr(65 + day_index // 26) + chr(65 + day_index % 26)`.
+  `AA` is 1 January, `NG` is day 345 (11 December in a non-leap year),
+  `OA` is day 365, and `OB` is day 366.
+* `Y` is `year % 10`.
+* `S` counts distinct visits at one location on that date: `1`–`9`, then `A`–`Z`.
+* Even years use `DDYS` (`NG61` is the first 11 December 2026 visit).
+* Odd years use `YDDS` (`7NG1` is the first 11 December 2027 visit).
 
-The same `shoot_id` may be used at another location, or again in another year
-at this location. It is unique for one location within one calendar year.
-A visit reuses a shoot when capture times are within 600 seconds, the same
-window the AIR pipeline uses to split visits. Original file bytes are not
-part of these identifiers.
+Captures at one location within 600 seconds on the same date share a
+`shoot_id`. A later visit that day uses the next `S`. Another date uses that
+date's `DD` and `S = 1`. Original file bytes are not part of these identifiers.
 """
 
 from __future__ import annotations
 
 import datetime as _dt
+import os
 import re
 import secrets
 import string
@@ -47,8 +50,9 @@ _TYPE2 = (
     re.compile(r"^\d[a-z][A-Z]\d$"),  # #aA#
     re.compile(r"^\d[A-Z][a-z]\d$"),  # #Aa#
 )
-_SHOOT_TYPE1 = re.compile(r"^[A-Z]{2}\d{2}$")
-_SHOOT_TYPE2 = re.compile(r"^\d{2}[A-Z]{2}$")
+_DAILY = "123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+_SHOOT_EVEN = re.compile(r"^[A-Z]{2}[0-9][1-9A-Z]$")
+_SHOOT_ODD = re.compile(r"^[0-9][A-Z]{2}[1-9A-Z]$")
 _LEGACY_SHOOT = re.compile(r"^(?:\d{6,8}|\d{4}-\d{2}-\d{2})$")
 
 
@@ -83,57 +87,75 @@ def validate_location_id(location_id: str) -> str:
     return location_id
 
 
-def validate_shoot_id(shoot_id: str, location_id: str) -> str:
-    kind = location_type(validate_location_id(location_id))
-    if kind == 1 and _SHOOT_TYPE1.fullmatch(shoot_id or "") and not shoot_id.endswith("00"):
+def day_code(day_of_year: int) -> str:
+    if not 1 <= int(day_of_year) <= 366:
+        raise PlaceIdError("day of year must be 1 through 366")
+    index = int(day_of_year) - 1
+    return chr(65 + index // 26) + chr(65 + index % 26)
+
+
+def day_of_year_from_code(code: str) -> int:
+    if len(code) != 2 or not code.isalpha() or not code.isupper():
+        raise PlaceIdError("day code must be two uppercase letters")
+    index = (ord(code[0]) - 65) * 26 + (ord(code[1]) - 65)
+    if not 0 <= index <= 365:
+        raise PlaceIdError("day code is outside AA..OB")
+    return index + 1
+
+
+def sequence_char(number: int) -> str:
+    if not 1 <= int(number) <= len(_DAILY):
+        raise PlaceIdError("daily shoot sequence runs from 1 through Z")
+    return _DAILY[int(number) - 1]
+
+
+def shoot_id_for(when: _dt.datetime, sequence: str) -> str:
+    if sequence not in _DAILY:
+        raise PlaceIdError("daily shoot sequence runs from 1 through Z")
+    stamp = when.astimezone(_dt.timezone.utc) if when.tzinfo else when
+    dd = day_code(stamp.timetuple().tm_yday)
+    year_digit = str(stamp.year % 10)
+    if stamp.year % 2 == 0:
+        return f"{dd}{year_digit}{sequence}"
+    return f"{year_digit}{dd}{sequence}"
+
+
+def validate_shoot_id(shoot_id: str, location_id: str | None = None) -> str:
+    """Accept a DDYS or YDDS code. The place code is a separate pattern."""
+    del location_id
+    if _SHOOT_EVEN.fullmatch(shoot_id or ""):
+        day_of_year_from_code(shoot_id[:2])
         return shoot_id
-    if kind == 2 and _SHOOT_TYPE2.fullmatch(shoot_id or "") and not shoot_id.startswith("00"):
+    if _SHOOT_ODD.fullmatch(shoot_id or ""):
+        day_of_year_from_code(shoot_id[1:3])
         return shoot_id
-    expected = "AA##" if kind == 1 else "##AA"
-    raise PlaceIdError(f"shoot_id {shoot_id!r} is not a {expected} code for this location_id.")
+    raise PlaceIdError("shoot_id must be DDYS in an even year or YDDS in an odd year")
 
 
-def _increment_letters(pair: str) -> str:
-    first, second = pair
-    if second != "Z":
-        return first + chr(ord(second) + 1)
-    if first == "Z":
-        raise PlaceIdError("shoot sequence exhausted")
-    return chr(ord(first) + 1) + "A"
-
-
-def first_shoot_id(kind: int) -> str:
-    if kind == 1:
-        return "AA01"
-    if kind == 2:
-        return "01AA"
-    raise PlaceIdError("location type must be 1 or 2")
-
-
-def next_shoot_id(existing: list[str] | set[str], kind: int) -> str:
-    """Next code after the lexicographic maximum. That maximum is the latest shoot."""
-    codes = sorted(code for code in existing if code)
-    if not codes:
-        return first_shoot_id(kind)
-    last = codes[-1]
-    validate_shoot_id(last, "A0a0" if kind == 1 else "0Aa0")
-    if kind == 1:
-        letters, number = last[:2], int(last[2:])
-        if number < 99:
-            return f"{letters}{number + 1:02d}"
-        return f"{_increment_letters(letters)}01"
-    number, letters = int(last[:2]), last[2:]
-    if letters != "ZZ":
-        return f"{number:02d}{_increment_letters(letters)}"
-    if number >= 99:
-        raise PlaceIdError("shoot sequence exhausted")
-    return f"{number + 1:02d}AA"
-
-
-def shoot_order(kind: int, count: int) -> list[str]:
-    codes: list[str] = []
-    for _ in range(count):
-        codes.append(next_shoot_id(codes, kind))
+def shoot_ids_for_moments(moments: list[_dt.datetime]) -> list[str]:
+    """One code per moment. String order inside a year follows capture time."""
+    groups: list[list[int]] = []
+    for index, stamp in sorted(enumerate(moments), key=lambda item: item[1]):
+        placed = False
+        for group in groups:
+            other = moments[group[0]]
+            if stamp.date() == other.date() and any(
+                abs((stamp - moments[member]).total_seconds()) <= VISIT_GAP_S for member in group
+            ):
+                group.append(index)
+                placed = True
+                break
+        if not placed:
+            groups.append([index])
+    groups.sort(key=lambda group: min(moments[index] for index in group))
+    day_count: dict[_dt.date, int] = {}
+    codes = [""] * len(moments)
+    for group in groups:
+        stamp = min(moments[index] for index in group)
+        day_count[stamp.date()] = day_count.get(stamp.date(), 0) + 1
+        code = shoot_id_for(stamp, sequence_char(day_count[stamp.date()]))
+        for index in group:
+            codes[index] = code
     return codes
 
 
@@ -177,6 +199,24 @@ def parse_capture(value: str | None) -> _dt.datetime | None:
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=_dt.timezone.utc)
     return parsed.astimezone(_dt.timezone.utc)
+
+
+def resolve_timestamp(capture: str | None, file_path: str | None = None, ingested_at: str | None = None) -> _dt.datetime:
+    """Capture metadata wins. Otherwise use the file mtime, then the ingestion time."""
+    parsed = parse_capture(capture)
+    if parsed is not None:
+        return parsed
+    if file_path:
+        try:
+            mtime = os.stat(file_path).st_mtime
+        except OSError:
+            mtime = None
+        if mtime is not None:
+            return _dt.datetime.fromtimestamp(mtime, _dt.timezone.utc)
+    parsed = parse_capture(ingested_at)
+    if parsed is not None:
+        return parsed
+    return _dt.datetime.now(_dt.timezone.utc)
 
 
 def calendar_year(value: str | None) -> int | None:

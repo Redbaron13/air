@@ -39,12 +39,19 @@ Private street addresses, house numbers, GPS coordinates, device serials, MAC ad
 
 A new photo or video reuses that code when its normalized place name matches a place already in the catalog, or when the AIR pipeline cluster (`L` plus 6 characters) already has a `place_code`. Otherwise it gets a new code that is not already taken. The pipeline cluster id stays on the asset. Compiled filenames still use it. `place_code` is the public `location_id`.
 
-`shoot_id` numbers the visits at that place in one calendar year. String sort is the same order as assignment.
+`shoot_id` comes from the capture timestamp. File mtime is used only when capture metadata is missing, and the ingestion time is used only when the file cannot be read. Ingesting days out of order still sorts in calendar order inside one year.
 
-* Type 1 places use `AA##`, from `AA01` through `AA99`, then `AB01`.
-* Type 2 places use `##AA`, from `01AA` through `01ZZ`, then `02AA`.
+`day_index = day_of_year - 1`. `DD = chr(65 + day_index // 26) + chr(65 + day_index % 26)`.
 
-The same place on a later visit, or in another year, keeps the `location_id` and takes the next `shoot_id` for that year. Captures within 600 seconds are one visit and share a `shoot_id`. A date-shaped `shoot_id` from an older catalog row stays searchable and is not rewritten just because a place code is added.
+* `AA` is 1 January (day 1).
+* `NG` is day 345, which is 11 December in a non-leap year.
+* `OA` is day 365. `OB` is day 366.
+
+`Y` is the last digit of the year. `S` counts visits at that place on that date: `1` through `9`, then `A` through `Z` (35 visits). Captures within 600 seconds on that date share a code. A later visit the same day takes the next `S`. Another date starts again at `1`.
+
+Even years are `DDYS`. 11 December 2026, first visit, is `NG61`. The second visit that day is `NG62`. Odd years are `YDDS`. 11 December 2027, first visit, is `7NG1`.
+
+These codes use only uppercase letters, so they stay distinct from the mixed-case `location_id`. A date-shaped `shoot_id` from an older catalog row stays searchable and is not rewritten just because a place code is added. The same place on another day keeps the `location_id`.
 
 `regroup` and `merge-locations` on `media-review/bin/media-review` move items between codes. The AIR journal has `regroup_assets` for the same job. Both append an audit row and leave the source path and file bytes unchanged. Production cutover stays off.
 

@@ -1,9 +1,12 @@
 """Location and shoot identifier rules, including catalog reuse and regrouping."""
 import json
+import os
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -39,32 +42,51 @@ class PatternRules(unittest.TestCase):
             self.assertNotIn(code, taken)
             taken.add(code)
 
-    def test_type1_shoot_flow_sorts_in_assignment_order(self):
-        codes = P.shoot_order(1, 120)
-        self.assertEqual(codes[0], "AA01")
-        self.assertEqual(codes[98], "AA99")
-        self.assertEqual(codes[99], "AB01")
-        self.assertEqual(codes, sorted(codes))
-        self.assertEqual(len(codes), len(set(codes)))
+    def test_day_of_year_codes_and_year_flip(self):
+        self.assertEqual(P.day_code(1), "AA")
+        self.assertEqual(P.day_code(345), "NG")
+        self.assertEqual(P.day_code(365), "OA")
+        self.assertEqual(P.day_code(366), "OB")
+        dec_2026 = P.parse_capture("2026-12-11T15:00:00Z")
+        dec_2027 = P.parse_capture("2027-12-11T15:00:00Z")
+        self.assertEqual(dec_2026.timetuple().tm_yday, 345)
+        self.assertEqual(P.shoot_id_for(dec_2026, "1"), "NG61")
+        self.assertEqual(P.shoot_id_for(dec_2026, "2"), "NG62")
+        self.assertEqual(P.shoot_id_for(dec_2027, "1"), "7NG1")
+        self.assertEqual(P.shoot_id_for(dec_2027, "2"), "7NG2")
+        self.assertEqual(P.sequence_char(9), "9")
+        self.assertEqual(P.sequence_char(10), "A")
+        self.assertEqual(P.sequence_char(35), "Z")
+        with self.assertRaises(P.PlaceIdError):
+            P.sequence_char(36)
+        with self.assertRaises(P.PlaceIdError):
+            P.validate_shoot_id("AA00")
+        with self.assertRaises(P.PlaceIdError):
+            P.validate_shoot_id("OC61")
+        P.validate_shoot_id("NG6A")
+        P.validate_shoot_id("7NG1")
 
-    def test_type2_shoot_flow_sorts_in_assignment_order(self):
-        codes = P.shoot_order(2, 26 * 26 + 2)
-        self.assertEqual(codes[0], "01AA")
-        self.assertEqual(codes[1], "01AB")
-        self.assertEqual(codes[26 * 26 - 1], "01ZZ")
-        self.assertEqual(codes[26 * 26], "02AA")
+    def test_same_day_sequences_sort_in_time_order(self):
+        start = P.parse_capture("2026-12-11T08:00:00Z")
+        moments = [start + __import__("datetime").timedelta(minutes=20 * i) for i in range(10)]
+        codes = P.shoot_ids_for_moments(moments)
+        self.assertEqual(codes[0], "NG61")
+        self.assertEqual(codes[8], "NG69")
+        self.assertEqual(codes[9], "NG6A")
         self.assertEqual(codes, sorted(codes))
-        self.assertEqual(len(codes), len(set(codes)))
 
-    def test_shoot_pattern_must_match_its_location(self):
-        P.validate_shoot_id("AA02", "K4p2")
-        P.validate_shoot_id("01AB", "4Kp2")
-        with self.assertRaises(P.PlaceIdError):
-            P.validate_shoot_id("01AA", "K4p2")
-        with self.assertRaises(P.PlaceIdError):
-            P.validate_shoot_id("AA01", "4Kp2")
-        with self.assertRaises(P.PlaceIdError):
-            P.validate_shoot_id("AA00", "A1B2")
+    def test_capture_beats_mtime_and_mtime_beats_ingestion(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "frame.jpg"
+            path.write_bytes(b"frame")
+            stamp = datetime(2026, 12, 11, 15, 0, tzinfo=timezone.utc).timestamp()
+            os.utime(path, (stamp, stamp))
+            from_file = P.resolve_timestamp(None, str(path), "2020-01-01T00:00:00Z")
+            self.assertEqual(P.shoot_id_for(from_file, "1"), "NG61")
+            from_capture = P.resolve_timestamp("2027-12-11T15:00:00Z", str(path), None)
+            self.assertEqual(P.shoot_id_for(from_capture, "1"), "7NG1")
+            from_ingest = P.resolve_timestamp(None, str(path) + ".missing", "2026-01-01T00:00:00Z")
+            self.assertEqual(P.shoot_id_for(from_ingest, "1"), "AA61")
 
 
 class CatalogAssignment(unittest.TestCase):
@@ -102,10 +124,9 @@ class CatalogAssignment(unittest.TestCase):
         ])
         items = self._items()
         self.assertEqual(items[0]["location_id"], items[1]["location_id"])
-        kind = P.location_type(items[0]["location_id"])
-        self.assertEqual(items[0]["shoot_id"], P.first_shoot_id(kind))
-        self.assertEqual(items[1]["shoot_id"], P.next_shoot_id([items[0]["shoot_id"]], kind))
-        self.assertNotEqual(Path("/nas/a.jpg").name, "")
+        moments = [P.parse_capture(row["capture_datetime"]) for row in items]
+        self.assertEqual([row["shoot_id"] for row in items], P.shoot_ids_for_moments(moments))
+        self.assertEqual(items[0]["file_path"], "/nas/a.jpg")
 
     def test_same_visit_window_reuses_the_shoot(self):
         self._import([
@@ -126,10 +147,9 @@ class CatalogAssignment(unittest.TestCase):
              "location": "ShopRite", "capture_datetime": "2027-01-01T00:30:00Z"},
         ])
         items = self._items()
-        kind = P.location_type(items[0]["location_id"])
         self.assertEqual(items[0]["location_id"], items[1]["location_id"])
-        self.assertEqual(items[0]["shoot_id"], P.first_shoot_id(kind))
-        self.assertEqual(items[1]["shoot_id"], P.first_shoot_id(kind))
+        self.assertEqual(items[0]["shoot_id"], "OA61")
+        self.assertEqual(items[1]["shoot_id"], "7AA1")
 
     def test_regroup_is_audited_and_leaves_the_source_path_unchanged(self):
         self._import([
@@ -157,6 +177,23 @@ class CatalogAssignment(unittest.TestCase):
                 conn.execute("UPDATE audit_log SET note='x'")
         finally:
             conn.close()
+
+    def test_out_of_order_ingestion_sorts_by_capture_day(self):
+        self._import([
+            {"source_system": "nas", "file_path": "/nas/afternoon.jpg", "filename": "afternoon.jpg", "media_type": "photo",
+             "location": "Milltown", "capture_datetime": "2026-12-11T18:00:00Z"},
+            {"source_system": "nas", "file_path": "/nas/new-year.jpg", "filename": "new-year.jpg", "media_type": "photo",
+             "location": "Milltown", "capture_datetime": "2026-01-01T09:00:00Z"},
+            {"source_system": "nas", "file_path": "/nas/morning.jpg", "filename": "morning.jpg", "media_type": "photo",
+             "location": "Milltown", "capture_datetime": "2026-12-11T09:00:00Z"},
+        ])
+        items = self._items()
+        self.assertEqual(len({row["location_id"] for row in items}), 1)
+        by_code = sorted(items, key=lambda row: row["shoot_id"])
+        by_time = sorted(items, key=lambda row: row["capture_datetime"])
+        self.assertEqual([row["filename"] for row in by_code], [row["filename"] for row in by_time])
+        self.assertEqual([row["shoot_id"] for row in by_time], ["AA61", "NG61", "NG62"])
+        self.assertEqual({row["file_path"] for row in items}, {"/nas/afternoon.jpg", "/nas/new-year.jpg", "/nas/morning.jpg"})
 
     def test_cli_regroup_and_merge(self):
         self._import([
