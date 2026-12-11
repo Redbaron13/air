@@ -16,13 +16,17 @@ Within one calendar year a plain string sort is chronological.
   `AA` is 1 January, `NG` is day 345 (11 December in a non-leap year),
   `OA` is day 365, and `OB` is day 366.
 * `Y` is `year % 10`.
-* `S` counts distinct visits at one location on that date: `1`–`9`, then `A`–`Z`.
-* Even years use `DDYS` (`NG61` is the first 11 December 2026 visit).
-* Odd years use `YDDS` (`7NG1` is the first 11 December 2027 visit).
+* `##` is the hour in steps of 4: `hour * 4`, from `00` at midnight through `92` at 11 PM.
+  The first visit in that hour uses that base. The next three visits in the same
+  hour use `base + 1`, `base + 2`, and `base + 3` (11 PM therefore ends at `95`).
+* Even years are `DDY##`. 11 December 2026 at 9:00, first visit, is `NG636`.
+  The next visit that hour is `NG637`. The first visit at 14:00 is `NG656`.
+* Odd years are `YDD##`. 11 December 2027 at 9:00, first visit, is `7NG36`.
 
-Captures at one location within 600 seconds on the same date share a
-`shoot_id`. A later visit that day uses the next `S`. Another date uses that
-date's `DD` and `S = 1`. Original file bytes are not part of these identifiers.
+A fifth distinct visit in one hour takes the next unused two-digit slot from
+`00` through `99`. If every slot is already used, assignment stops with an
+error. Captures within 600 seconds on the same date share a code. Original
+file bytes are not part of these identifiers.
 """
 
 from __future__ import annotations
@@ -50,9 +54,8 @@ _TYPE2 = (
     re.compile(r"^\d[a-z][A-Z]\d$"),  # #aA#
     re.compile(r"^\d[A-Z][a-z]\d$"),  # #Aa#
 )
-_DAILY = "123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-_SHOOT_EVEN = re.compile(r"^[A-Z]{2}[0-9][1-9A-Z]$")
-_SHOOT_ODD = re.compile(r"^[0-9][A-Z]{2}[1-9A-Z]$")
+_SHOOT_EVEN = re.compile(r"^[A-Z]{2}[0-9][0-9]{2}$")
+_SHOOT_ODD = re.compile(r"^[0-9][A-Z]{2}[0-9]{2}$")
 _LEGACY_SHOOT = re.compile(r"^(?:\d{6,8}|\d{4}-\d{2}-\d{2})$")
 
 
@@ -103,25 +106,37 @@ def day_of_year_from_code(code: str) -> int:
     return index + 1
 
 
-def sequence_char(number: int) -> str:
-    if not 1 <= int(number) <= len(_DAILY):
-        raise PlaceIdError("daily shoot sequence runs from 1 through Z")
-    return _DAILY[int(number) - 1]
+def hour_slot(hour: int, index_in_hour: int, used: set[int] | None = None) -> int:
+    """Base slot is hour*4. The first four visits use base through base+3. A fifth takes the next free slot."""
+    if not 0 <= int(hour) <= 23:
+        raise PlaceIdError("hour must be 0 through 23")
+    taken = used or set()
+    base = int(hour) * 4
+    if int(index_in_hour) < 4:
+        preferred = base + int(index_in_hour)
+        if preferred not in taken and preferred <= 99:
+            return preferred
+    start = min(99, base + max(int(index_in_hour), 4))
+    for slot in list(range(start, 100)) + list(range(0, start)):
+        if slot not in taken:
+            return slot
+    raise PlaceIdError("no unused 2-digit shoot slot remains on this day (00-99)")
 
 
-def shoot_id_for(when: _dt.datetime, sequence: str) -> str:
-    if sequence not in _DAILY:
-        raise PlaceIdError("daily shoot sequence runs from 1 through Z")
+def shoot_id_for(when: _dt.datetime, slot: int) -> str:
+    if not 0 <= int(slot) <= 99:
+        raise PlaceIdError("hour slot must be 00 through 99")
     stamp = when.astimezone(_dt.timezone.utc) if when.tzinfo else when
     dd = day_code(stamp.timetuple().tm_yday)
     year_digit = str(stamp.year % 10)
+    digits = f"{int(slot):02d}"
     if stamp.year % 2 == 0:
-        return f"{dd}{year_digit}{sequence}"
-    return f"{year_digit}{dd}{sequence}"
+        return f"{dd}{year_digit}{digits}"
+    return f"{year_digit}{dd}{digits}"
 
 
 def validate_shoot_id(shoot_id: str, location_id: str | None = None) -> str:
-    """Accept a DDYS or YDDS code. The place code is a separate pattern."""
+    """Accept a 5-character DDY## or YDD## code. The place code is a separate 4-character pattern."""
     del location_id
     if _SHOOT_EVEN.fullmatch(shoot_id or ""):
         day_of_year_from_code(shoot_id[:2])
@@ -129,11 +144,11 @@ def validate_shoot_id(shoot_id: str, location_id: str | None = None) -> str:
     if _SHOOT_ODD.fullmatch(shoot_id or ""):
         day_of_year_from_code(shoot_id[1:3])
         return shoot_id
-    raise PlaceIdError("shoot_id must be DDYS in an even year or YDDS in an odd year")
+    raise PlaceIdError("shoot_id must be DDY## in an even year or YDD## in an odd year")
 
 
 def shoot_ids_for_moments(moments: list[_dt.datetime]) -> list[str]:
-    """One code per moment. String order inside a year follows capture time."""
+    """One code per moment. Inside one year, plain text order follows capture time down to the hour."""
     groups: list[list[int]] = []
     for index, stamp in sorted(enumerate(moments), key=lambda item: item[1]):
         placed = False
@@ -148,12 +163,18 @@ def shoot_ids_for_moments(moments: list[_dt.datetime]) -> list[str]:
         if not placed:
             groups.append([index])
     groups.sort(key=lambda group: min(moments[index] for index in group))
-    day_count: dict[_dt.date, int] = {}
+    used: dict[_dt.date, set[int]] = {}
+    hour_count: dict[tuple[_dt.date, int], int] = {}
     codes = [""] * len(moments)
     for group in groups:
         stamp = min(moments[index] for index in group)
-        day_count[stamp.date()] = day_count.get(stamp.date(), 0) + 1
-        code = shoot_id_for(stamp, sequence_char(day_count[stamp.date()]))
+        day = stamp.date()
+        key = (day, stamp.hour)
+        index_in_hour = hour_count.get(key, 0)
+        hour_count[key] = index_in_hour + 1
+        slot = hour_slot(stamp.hour, index_in_hour, used.setdefault(day, set()))
+        used[day].add(slot)
+        code = shoot_id_for(stamp, slot)
         for index in group:
             codes[index] = code
     return codes

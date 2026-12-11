@@ -2,7 +2,7 @@
 
 The cluster id (`locations.location_id`, `L` plus 6 characters) stays the key
 compiled filenames already use. `place_code` is the public location_id.
-`shoot_code` is the capture-day shoot_id (DDYS in even years, YDDS in odd years).
+`shoot_code` is the 5-character capture-day shoot_id (DDY## in even years, YDD## in odd years).
 Regrouping updates those codes and the audit table. It does not rewrite bytes.
 """
 
@@ -152,7 +152,7 @@ def regroup_assets(journal, temp_ids: list[str], *, place_code: str | None = Non
         chosen = shoot_code or row["shoot_code"]
         if not chosen:
             moment = parse_capture(row["captured_at"]) or datetime.now(timezone.utc)
-            chosen = shoot_id_for(moment, "1")
+            chosen = shoot_id_for(moment, moment.hour * 4)
         validate_shoot_id(chosen)
         before = {"place_code": row["place_code"], "shoot_code": row["shoot_code"], "original_name": row["original_name"]}
         journal.execute("UPDATE assets SET place_code = ?, shoot_code = ? WHERE temp_id = ?", (target, chosen, temp_id))

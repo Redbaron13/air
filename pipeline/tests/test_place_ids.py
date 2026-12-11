@@ -24,11 +24,12 @@ class PipelinePlaceCodes(unittest.TestCase):
             parse_capture("2027-12-11T09:00:00Z"),
         ]
         codes = shoot_ids_for_moments(moments)
-        self.assertEqual(codes, ["NG62", "AA61", "NG61", "7NG1"])
+        self.assertEqual(codes, ["NG672", "AA636", "NG636", "7NG36"])
         ordered = [code for _, code in sorted(zip(moments, codes), key=lambda item: item[0]) if not code[0].isdigit()]
-        self.assertEqual(ordered, ["AA61", "NG61", "NG62"])
-        self.assertEqual(shoot_id_for(parse_capture("2026-12-11T12:00:00Z"), "1"), "NG61")
-        self.assertEqual(shoot_id_for(parse_capture("2027-12-11T12:00:00Z"), "2"), "7NG2")
+        self.assertEqual(ordered, ["AA636", "NG636", "NG672"])
+        self.assertEqual(shoot_id_for(parse_capture("2026-12-11T09:00:00Z"), 36), "NG636")
+        self.assertEqual(shoot_id_for(parse_capture("2026-12-11T14:00:00Z"), 56), "NG656")
+        self.assertEqual(shoot_id_for(parse_capture("2027-12-11T09:00:00Z"), 36), "7NG36")
 
     def test_group_location_reuses_one_place_code_and_splits_shoots_by_time(self):
         with TemporaryDirectory() as folder:
@@ -53,8 +54,8 @@ class PipelinePlaceCodes(unittest.TestCase):
             self.assertEqual(rows[0]["location_id"], rows[1]["location_id"])
             self.assertTrue(rows[0]["location_id"].startswith("L"))
             self.assertEqual(rows[0]["place_code"], rows[1]["place_code"])
-            self.assertEqual(rows[0]["shoot_code"], shoot_id_for(when, "1"))
-            self.assertEqual(rows[1]["shoot_code"], shoot_id_for(later, "2"))
+            self.assertEqual(rows[0]["shoot_code"], shoot_id_for(when, when.hour * 4))
+            self.assertEqual(rows[1]["shoot_code"], shoot_id_for(later, later.hour * 4))
             regroup_assets(journal, [rows[1]["temp_id"]], shoot_code=rows[0]["shoot_code"], actor="KevinBaron", reason="one set")
             updated = journal.conn.execute("SELECT shoot_code, original_name FROM assets WHERE temp_id=?", (rows[1]["temp_id"],)).fetchone()
             self.assertEqual(updated["shoot_code"], rows[0]["shoot_code"])

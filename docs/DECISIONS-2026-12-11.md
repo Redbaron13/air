@@ -47,11 +47,11 @@ A new photo or video reuses that code when its normalized place name matches a p
 * `NG` is day 345, which is 11 December in a non-leap year.
 * `OA` is day 365. `OB` is day 366.
 
-`Y` is the last digit of the year. `S` counts visits at that place on that date: `1` through `9`, then `A` through `Z` (35 visits). Captures within 600 seconds on that date share a code. A later visit the same day takes the next `S`. Another date starts again at `1`.
+`Y` is the last digit of the year. `##` is the hour in steps of 4: midnight is `00`, 1:00 is `04`, 9:00 is `36`, 14:00 is `56`, and 23:00 is `92`. The first visit in that hour uses the base. The next three visits in the same hour are `base + 1`, `base + 2`, and `base + 3`, so a normal day uses `00` through `95`. A fifth distinct visit in one hour takes the next unused number through `99`. If `00`–`99` are all used, assignment stops. Captures within 600 seconds on that date share a code.
 
-Even years are `DDYS`. 11 December 2026, first visit, is `NG61`. The second visit that day is `NG62`. Odd years are `YDDS`. 11 December 2027, first visit, is `7NG1`.
+Even years are five characters, `DDY##`. 11 December 2026 at 9:00, first visit, is `NG636`. The next visit that hour is `NG637`. The first visit at 14:00 is `NG656`. Odd years are `YDD##`. 11 December 2027 at 9:00, first visit, is `7NG36`; the next is `7NG37`; 14:00 is `7NG56`.
 
-These codes use only uppercase letters, so they stay distinct from the mixed-case `location_id`. A date-shaped `shoot_id` from an older catalog row stays searchable and is not rewritten just because a place code is added. The same place on another day keeps the `location_id`.
+A plain sort of one year's codes follows the calendar down to the hour. These codes are five characters and uppercase, so they stay distinct from the mixed-case 4-character `location_id`. A date-shaped `shoot_id` from an older catalog row stays searchable and is not rewritten just because a place code is added. The same place on another day keeps the `location_id`.
 
 `regroup` and `merge-locations` on `media-review/bin/media-review` move items between codes. The AIR journal has `regroup_assets` for the same job. Both append an audit row and leave the source path and file bytes unchanged. Production cutover stays off.
 

@@ -50,30 +50,38 @@ class PatternRules(unittest.TestCase):
         dec_2026 = P.parse_capture("2026-12-11T15:00:00Z")
         dec_2027 = P.parse_capture("2027-12-11T15:00:00Z")
         self.assertEqual(dec_2026.timetuple().tm_yday, 345)
-        self.assertEqual(P.shoot_id_for(dec_2026, "1"), "NG61")
-        self.assertEqual(P.shoot_id_for(dec_2026, "2"), "NG62")
-        self.assertEqual(P.shoot_id_for(dec_2027, "1"), "7NG1")
-        self.assertEqual(P.shoot_id_for(dec_2027, "2"), "7NG2")
-        self.assertEqual(P.sequence_char(9), "9")
-        self.assertEqual(P.sequence_char(10), "A")
-        self.assertEqual(P.sequence_char(35), "Z")
+        self.assertEqual(P.hour_slot(0, 0), 0)
+        self.assertEqual(P.hour_slot(1, 0), 4)
+        self.assertEqual(P.hour_slot(9, 0), 36)
+        self.assertEqual(P.hour_slot(9, 1), 37)
+        self.assertEqual(P.hour_slot(14, 0), 56)
+        self.assertEqual(P.hour_slot(23, 0), 92)
+        self.assertEqual(P.hour_slot(23, 3), 95)
+        self.assertEqual(P.shoot_id_for(dec_2026, 36), "NG636")
+        self.assertEqual(P.shoot_id_for(dec_2026, 37), "NG637")
+        self.assertEqual(P.shoot_id_for(dec_2026, 56), "NG656")
+        self.assertEqual(P.shoot_id_for(dec_2027, 36), "7NG36")
+        self.assertEqual(P.shoot_id_for(dec_2027, 37), "7NG37")
+        self.assertEqual(P.shoot_id_for(dec_2027, 56), "7NG56")
         with self.assertRaises(P.PlaceIdError):
-            P.sequence_char(36)
+            P.validate_shoot_id("NG61")
         with self.assertRaises(P.PlaceIdError):
-            P.validate_shoot_id("AA00")
-        with self.assertRaises(P.PlaceIdError):
-            P.validate_shoot_id("OC61")
-        P.validate_shoot_id("NG6A")
-        P.validate_shoot_id("7NG1")
+            P.validate_shoot_id("OC636")
+        P.validate_shoot_id("NG636")
+        P.validate_shoot_id("7NG36")
 
     def test_same_day_sequences_sort_in_time_order(self):
         start = P.parse_capture("2026-12-11T08:00:00Z")
         moments = [start + __import__("datetime").timedelta(minutes=20 * i) for i in range(10)]
         codes = P.shoot_ids_for_moments(moments)
-        self.assertEqual(codes[0], "NG61")
-        self.assertEqual(codes[8], "NG69")
-        self.assertEqual(codes[9], "NG6A")
+        self.assertEqual(codes[0], "NG632")
+        self.assertEqual(codes[3], "NG636")
+        self.assertEqual(codes[4], "NG637")
         self.assertEqual(codes, sorted(codes))
+        nine = P.parse_capture("2026-12-11T09:00:00Z")
+        fifth = [nine + __import__("datetime").timedelta(minutes=11 * i) for i in range(5)]
+        overflow = P.shoot_ids_for_moments(fifth)
+        self.assertEqual(overflow, ["NG636", "NG637", "NG638", "NG639", "NG640"])
 
     def test_capture_beats_mtime_and_mtime_beats_ingestion(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -82,11 +90,11 @@ class PatternRules(unittest.TestCase):
             stamp = datetime(2026, 12, 11, 15, 0, tzinfo=timezone.utc).timestamp()
             os.utime(path, (stamp, stamp))
             from_file = P.resolve_timestamp(None, str(path), "2020-01-01T00:00:00Z")
-            self.assertEqual(P.shoot_id_for(from_file, "1"), "NG61")
+            self.assertEqual(P.shoot_id_for(from_file, 36), "NG636")
             from_capture = P.resolve_timestamp("2027-12-11T15:00:00Z", str(path), None)
-            self.assertEqual(P.shoot_id_for(from_capture, "1"), "7NG1")
+            self.assertEqual(P.shoot_id_for(from_capture, 60), "7NG60")
             from_ingest = P.resolve_timestamp(None, str(path) + ".missing", "2026-01-01T00:00:00Z")
-            self.assertEqual(P.shoot_id_for(from_ingest, "1"), "AA61")
+            self.assertEqual(P.shoot_id_for(from_ingest, 0), "AA600")
 
 
 class CatalogAssignment(unittest.TestCase):
@@ -148,8 +156,8 @@ class CatalogAssignment(unittest.TestCase):
         ])
         items = self._items()
         self.assertEqual(items[0]["location_id"], items[1]["location_id"])
-        self.assertEqual(items[0]["shoot_id"], "OA61")
-        self.assertEqual(items[1]["shoot_id"], "7AA1")
+        self.assertEqual(items[0]["shoot_id"], "OA692")
+        self.assertEqual(items[1]["shoot_id"], "7AA00")
 
     def test_regroup_is_audited_and_leaves_the_source_path_unchanged(self):
         self._import([
@@ -192,7 +200,7 @@ class CatalogAssignment(unittest.TestCase):
         by_code = sorted(items, key=lambda row: row["shoot_id"])
         by_time = sorted(items, key=lambda row: row["capture_datetime"])
         self.assertEqual([row["filename"] for row in by_code], [row["filename"] for row in by_time])
-        self.assertEqual([row["shoot_id"] for row in by_time], ["AA61", "NG61", "NG62"])
+        self.assertEqual([row["shoot_id"] for row in by_time], ["AA636", "NG636", "NG672"])
         self.assertEqual({row["file_path"] for row in items}, {"/nas/afternoon.jpg", "/nas/new-year.jpg", "/nas/morning.jpg"})
 
     def test_cli_regroup_and_merge(self):
