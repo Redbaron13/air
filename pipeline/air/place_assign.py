@@ -12,6 +12,7 @@ import json
 from collections import defaultdict
 from datetime import datetime, timezone
 
+from pipeline.air.pp_ids import ensure_pp_prefix
 from pipeline.air.place_ids import (
     PlaceIdError,
     generate_location_id,
@@ -98,6 +99,12 @@ def assign_place_and_shoots(journal) -> dict:
         code = generate_location_id(taken)
         taken.add(code)
         journal.execute("UPDATE locations SET place_code = ? WHERE location_id = ?", (code, row["location_id"]))
+        journal.register_identifier(
+            code,
+            "place_code",
+            ensure_pp_prefix(f"PLC-{code}"),
+            metadata={"cluster_id": row["location_id"]},
+        )
         locations += 1
     clusters = defaultdict(list)
     for asset in journal.assets():
@@ -128,6 +135,14 @@ def assign_place_and_shoots(journal) -> dict:
             journal.execute(
                 "UPDATE assets SET place_code = ?, shoot_code = ? WHERE temp_id = ?",
                 (place_code, code, member["temp_id"]),
+            )
+            pp_ref = member["pp_id"] if "pp_id" in member.keys() and member["pp_id"] else ensure_pp_prefix(member["temp_id"])
+            journal.register_identifier(
+                code,
+                "shoot_code",
+                pp_ref,
+                temp_id=member["temp_id"],
+                metadata={"place_code": place_code, "cluster_id": cluster_id},
             )
     return {"locations": locations, "shoots": shoots}
 

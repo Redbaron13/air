@@ -164,10 +164,45 @@ def exercise(base,args):
         restored=base/"roll-back";counts["snapshot_files"]=recovery.restore(snap,restored,pin)
         assert (restored/recovery.MARKER).exists()
     with measure("browser"):
-        browser_checks=browser_trial(root)
+        browser_checks=http_smoke_trial(root) if getattr(args,"skip_browser",False) else browser_trial(root)
     return {"counts":counts,"seconds":timings,"browser":browser_checks,"host":{"system":platform.system(),"architecture":platform.machine(),"python":platform.python_version()},
             "large_file_mib":args.mib,"fixtures":{"existing_document_bytes":args.document.stat().st_size,"existing_image_bytes":args.image.stat().st_size,"generated_video":"640x360 H.264, 24 fps, 6 s"},
             "checks":["two versioned scans","private dedup across two requests","private snapshot restore","two successful renders and one isolated decode failure","AIR media handoff and ID lookup","approved ZIP member hashes","revocation","unauthorized restore rejected","exact source inventory restored","general snapshot restored locked"]}
+
+
+def http_smoke_trial(root):
+    import re
+    from urllib.request import Request
+    with socket.socket() as sock:sock.bind(("127.0.0.1",0));port=sock.getsockname()[1]
+    url=f"http://127.0.0.1:{port}"
+    server=subprocess.Popen([sys.executable,str(APP/"airfile.py"),"--state",str(root),"serve","--port",str(port)],stdout=subprocess.DEVNULL)
+    try:
+        for _ in range(100):
+            try:
+                with urlopen(url+"/api/status",timeout=1) as resp:
+                    if resp.status==200:break
+            except OSError:time.sleep(.05)
+        with urlopen(url+"/",timeout=5) as resp:
+            html=resp.read().decode("utf-8")
+            m=re.search(r"const token='([^']+)'",html)
+            assert m,"session token missing"
+            token=m.group(1)
+        def post(path,payload):
+            req=Request(url+path,data=json.dumps(payload).encode("utf-8"),headers={"Content-Type":"application/json","X-Airfile-Session":token},method="POST")
+            with urlopen(req,timeout=10) as r:return json.loads(r.read().decode("utf-8"))
+        with urlopen(url+"/api/status",timeout=5) as resp:
+            status_data=json.loads(resp.read().decode("utf-8"))
+            assert status_data["stats"]["receipts"]>0,status_data
+        code_data=post("/api/code",{"online":False})
+        assert code_data["changed"]==[],code_data
+        lookup=post("/api/lookup",{"query":"café/overview.pdf"})
+        assert lookup["receipts"],lookup
+        ver=post("/api/verify",{"receipt":lookup["receipts"][0]["id"]})
+        assert ver["match"] is True,ver
+        res=post("/api/workflow",{"action":"reserve-series","key":"http-smoke-sheet","count":3})
+        assert len(res["docs"])==3,res
+        return ["http api status","release checksums","full-index lookup","object sha256 verify","reserve three labels (http)","no browser (headless smoke)"]
+    finally:server.terminate();server.wait(timeout=8)
 
 
 def browser_trial(root):
@@ -206,6 +241,7 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--document",type=Path,required=True);p.add_argument("--image",type=Path,required=True)
     p.add_argument("--count",type=int,default=1200);p.add_argument("--mib",type=int,default=64)
+    p.add_argument("--skip-browser",action="store_true")
     args=p.parse_args()
     if args.count<4 or args.mib<1:p.error("Use at least four small files and one MiB.")
     for k in list(os.environ):

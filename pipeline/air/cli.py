@@ -85,6 +85,17 @@ def main(argv: list[str] | None = None) -> int:
     public.add_argument("copy_id");public.add_argument("sha256");public.add_argument("--reason",required=True)
     sub.add_parser("publish")
 
+    r2_status = sub.add_parser("r2-status")
+    r2_status.add_argument("--probe", action="store_true")
+    sub.add_parser("r2-verify")
+
+    ids_parser = sub.add_parser("ids")
+    ids_sub = ids_parser.add_subparsers(dest="ids_command", required=True)
+    ids_list = ids_sub.add_parser("list")
+    ids_list.add_argument("--kind")
+    ids_export = ids_sub.add_parser("export")
+    ids_export.add_argument("--out")
+
     run = sub.add_parser("run")
     run.add_argument("--from", dest="start", default="prep")
     run.add_argument("--to", dest="end", required=True)
@@ -148,6 +159,28 @@ def _dispatch(root: Path, args) -> dict:
         return publish.approve_copy(root,args.copy_id,args.sha256,args.reason)
     if args.command == "publish":
         return publish.publish(root)
+    if args.command == "r2-status":
+        from pipeline.adapters.r2_db import R2DatabaseConnection
+
+        return R2DatabaseConnection().health_check(root, probe_remote=args.probe)
+    if args.command == "r2-verify":
+        from pipeline.adapters.r2_db import R2DatabaseConnection
+
+        return R2DatabaseConnection().verify_publications(root)
+    if args.command == "ids":
+        from pipeline.air.journal import Journal
+        from pipeline.air.paths import journal_path
+
+        journal = Journal(journal_path(root))
+        try:
+            if args.ids_command == "list":
+                rows = journal.identifiers(args.kind)
+                return {"count": len(rows), "identifiers": rows}
+            mirror = Path(args.out).expanduser().resolve() if args.out else None
+            path = journal.export_identifier_repository(root, mirror_path=mirror)
+            return {"exported": str(path), "count": len(journal.identifiers())}
+        finally:
+            journal.close()
     if args.command == "run":
         return _run(root, args.start, args.end)
     raise SystemExit(f"unknown command: {args.command}")

@@ -34,7 +34,12 @@ TABLES = (
     "model_view_sets",
     "model_view_members",
     "asset_copies",
+    "public_copy_approvals",
+    "place_shoots",
+    "place_audit",
     "case_studies",
+    "publication_records",
+    "identifier_registry",
 )
 
 
@@ -85,7 +90,12 @@ def sync_library(root: Path, neon: bool = False) -> dict:
         selected = select_database()
         target = selected.provider if selected.dialect == "postgres" else "postgres"
     if not url:
-        return {"status": "skipped", "target": target, "reason": f"{target} url is not set", "tables": {name: len(rows) for name, rows in payload.items()}}
+        return {
+            "status": "skipped",
+            "target": target,
+            "reason": f"{target} url is not set",
+            "tables": {name: len(rows) for name, rows in payload.items()},
+        }
     applied = _apply(url, payload)
     return {"status": "applied", "target": target, "tables": applied}
 
@@ -134,10 +144,15 @@ _SNAPSHOT_SQL = {
     "model_view_sets": "SELECT * FROM model_view_sets",
     "model_view_members": "SELECT * FROM model_view_members",
     "asset_copies": "SELECT * FROM asset_copies",
+    "public_copy_approvals": "SELECT * FROM public_copy_approvals",
+    "place_shoots": "SELECT * FROM place_shoots",
+    "place_audit": "SELECT * FROM place_audit",
     "case_studies": "SELECT * FROM case_studies",
+    "publication_records": "SELECT * FROM publication_records",
+    "identifier_registry": "SELECT * FROM identifier_registry",
 }
 
-_COLUMN_NAME = re.compile(r"^[a-z_]+$")
+_COLUMN_NAME = re.compile(r"^[a-z0-9_]+$")
 
 
 def _check_identifiers(table: str, columns: list[str]) -> None:
@@ -179,12 +194,33 @@ def _pk(table: str) -> str:
         "overlap_members": "overlap_id, temp_id",
         "model_view_members": "set_id, temp_id",
         "asset_relations": "from_id, to_id, relation",
+        "public_copy_approvals": "copy_id",
+        "place_shoots": "cluster_id, year, visit_key",
+        "place_audit": "id",
+        "publication_records": "pub_id",
+        "identifier_registry": "id_value",
     }
     if table in keys:
         return keys[table]
     if table == "assets":
         return "temp_id"
-    if table.endswith("s") and table not in {"assets", "duplicates", "keyframes", "locations", "tag_definitions", "tag_proposals", "case_studies", "asset_copies", "overlap_links", "model_view_sets", "similar_shot_groups", "before_after_candidates"}:
+    if table.endswith("s") and table not in {
+        "assets",
+        "duplicates",
+        "keyframes",
+        "locations",
+        "tag_definitions",
+        "tag_proposals",
+        "case_studies",
+        "asset_copies",
+        "overlap_links",
+        "model_view_sets",
+        "similar_shot_groups",
+        "before_after_candidates",
+        "public_copy_approvals",
+        "place_shoots",
+        "publication_records",
+    }:
         return "id"
     primary = {
         "keyframes": "keyframe_id",
