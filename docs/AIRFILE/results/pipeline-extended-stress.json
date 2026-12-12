@@ -1,0 +1,28 @@
+{
+  "status": "PASS",
+  "counts": {
+    "ingested_assets": 240,
+    "deduped_duplicates": 60,
+    "locations": 4,
+    "compiled_ids": 240,
+    "webp_derivatives": 120,
+    "manifest_assets": 30,
+    "r2_uploaded_objects": 120,
+    "r2_verified_objects": 120,
+    "identifier_registry_rows": 851,
+    "mr_minted_pp_ids": 1000,
+    "mr_concurrent_queries": 48,
+    "mr_vault_items": 1000
+  },
+  "seconds": {
+    "generate_media_fixtures": 0.3918,
+    "prep_scan_and_pp_ids": 2.1174,
+    "ai_exif_and_skip_vision": 88.8243,
+    "group_places_shoots_and_compile": 0.7972,
+    "derive_approve_and_r2_publish": 3.0294,
+    "identifier_repository_check": 0.0208,
+    "media_review_import_and_pp_mint": 9.6524,
+    "media_review_concurrent_fts_queries": 5.5524,
+    "media_review_vault_export": 1.2247
+  }
+}

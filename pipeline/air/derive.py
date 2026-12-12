@@ -9,6 +9,7 @@ from pathlib import Path
 from pipeline.air.identity import SIZE_TIERS, build_copy_id, parse_compiled_id
 from pipeline.air.journal import Journal
 from pipeline.air.paths import journal_path
+from pipeline.air.pp_ids import ensure_pp_prefix
 
 PUBLIC_WIDTHS = (2560, 1600, 800, 320)
 
@@ -95,6 +96,16 @@ def _render(journal: Journal, root: Path, asset, source: Path, label: str) -> in
                 watermark_label = excluded.watermark_label
             """,
             (copy_id, asset["temp_id"], asset["compiled_id"], width, str(dest), key, digest, label),
+        )
+        pp_ref = asset["pp_id"] if "pp_id" in asset.keys() and asset["pp_id"] else ensure_pp_prefix(asset["temp_id"])
+        journal.register_identifier(
+            copy_id,
+            "copy_id",
+            pp_ref,
+            temp_id=asset["temp_id"],
+            compiled_id=asset["compiled_id"],
+            sha256=digest,
+            metadata={"width": width, "object_key": key},
         )
         count += 1
     journal.update_asset(asset["temp_id"], workflow_state="DERIVED")

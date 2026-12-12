@@ -1,8 +1,10 @@
--- AIR pipeline facts. Media bytes stay in the library and in R2.
+-- AIR pipeline facts. Media bytes stay in the library and in R2/GCS.
+-- pp_id is the PP-prefixed pre-pipeline permanent identifier.
 -- temp_id is assigned at prep. compiled_id stays null until the location holds.
 
 CREATE TABLE IF NOT EXISTS assets (
     temp_id TEXT PRIMARY KEY,
+    pp_id TEXT UNIQUE,
     media_kind TEXT NOT NULL CHECK (media_kind IN ('still', 'video', 'video_frame', 'model3d', 'other')),
     original_name TEXT NOT NULL,
     original_path TEXT,
@@ -191,9 +193,81 @@ CREATE TABLE IF NOT EXISTS asset_copies (
     watermark_label TEXT
 );
 
+CREATE TABLE IF NOT EXISTS public_copy_approvals (
+    copy_id TEXT PRIMARY KEY,
+    digest TEXT NOT NULL,
+    object_key TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    approved_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS place_shoots (
+    cluster_id TEXT NOT NULL,
+    year INTEGER NOT NULL,
+    shoot_code TEXT NOT NULL,
+    visit_key TEXT NOT NULL,
+    PRIMARY KEY (cluster_id, year, visit_key)
+);
+
+CREATE TABLE IF NOT EXISTS place_audit (
+    id BIGSERIAL PRIMARY KEY,
+    at TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    temp_id TEXT,
+    before_json TEXT,
+    after_json TEXT,
+    note TEXT
+);
+
+CREATE TABLE IF NOT EXISTS publication_records (
+    pub_id TEXT PRIMARY KEY,
+    copy_id TEXT NOT NULL,
+    temp_id TEXT NOT NULL,
+    compiled_id TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    bucket TEXT NOT NULL,
+    endpoint TEXT,
+    object_key TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    remote_sha256 TEXT,
+    etag TEXT,
+    byte_size BIGINT NOT NULL,
+    manifest_hash TEXT,
+    reviewer TEXT,
+    rights_scope TEXT,
+    environment TEXT NOT NULL DEFAULT 'pilot',
+    verified INTEGER NOT NULL DEFAULT 0,
+    verified_at TEXT,
+    release_revision TEXT,
+    status TEXT NOT NULL,
+    error TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS identifier_registry (
+    id_value TEXT PRIMARY KEY,
+    id_kind TEXT NOT NULL,
+    pp_id TEXT NOT NULL,
+    temp_id TEXT,
+    compiled_id TEXT,
+    sha256 TEXT,
+    source_system TEXT NOT NULL DEFAULT 'pipeline',
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+
 ALTER TABLE assets ADD COLUMN IF NOT EXISTS approval_state TEXT;
+ALTER TABLE assets ADD COLUMN IF NOT EXISTS place_code TEXT;
+ALTER TABLE assets ADD COLUMN IF NOT EXISTS shoot_code TEXT;
+ALTER TABLE assets ADD COLUMN IF NOT EXISTS pp_id TEXT;
+ALTER TABLE locations ADD COLUMN IF NOT EXISTS place_code TEXT;
 ALTER TABLE tag_assignments DROP CONSTRAINT IF EXISTS tag_assignments_temp_id_fkey;
 
 CREATE INDEX IF NOT EXISTS assets_location_idx ON assets(location_id);
 CREATE INDEX IF NOT EXISTS assets_compiled_idx ON assets(compiled_id);
 CREATE INDEX IF NOT EXISTS assets_sha_idx ON assets(sha256);
+CREATE INDEX IF NOT EXISTS assets_pp_idx ON assets(pp_id);
+CREATE INDEX IF NOT EXISTS pub_records_copy_idx ON publication_records(copy_id);
+CREATE INDEX IF NOT EXISTS id_registry_pp_idx ON identifier_registry(pp_id);

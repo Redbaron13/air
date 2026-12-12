@@ -1312,3 +1312,103 @@ def regroup_items(paths, item_ids, **kwargs):
 def merge_locations(paths, source_id, target_id, **kwargs):
     import places
     return places.merge_locations(paths, source_id, target_id, **kwargs)
+
+
+def _pp_token(value: str | None, fallback: str, limit: int = 8) -> str:
+    cleaned = re.sub(r"[^A-Z0-9]+", "", (value or "").upper())
+    return cleaned[:limit] or fallback
+
+
+def build_catalog_pp_id(item: dict, seq: int) -> str:
+    """Hard-encode PP- at the front of any pre-pipeline permanent identifier."""
+    kind_map = {
+        "photo": "PHO",
+        "video": "VID",
+        "render": "RND",
+        "hyperlapse": "HYP",
+        "report": "RPT",
+        "other": "OTH",
+    }
+    proj = _pp_token(item.get("project_slug"), "GEN", 8)
+    place = _pp_token(item.get("location_id") or item.get("loc_id"), "0000", 8)
+    shoot = _pp_token(item.get("shoot_id"), "00000", 8)
+    kind = kind_map.get(item.get("media_type") or "", "OTH")
+    tail = (item.get("sha256") or item.get("item_id") or "").replace("-", "").upper()[:6] or f"{seq:06d}"
+    pp_id = f"PP-{proj}-{place}-{shoot}-{kind}{seq:04d}-{tail}"
+    if not pp_id.startswith("PP-"):
+        raise ValueError("Pre-pipeline permanent identifier must start with PP-")
+    return pp_id
+
+
+def export_identifier_repository(paths: Paths, items=None) -> Path:
+    if items is None:
+        conn = connect_ro(paths)
+        try:
+            items = [dict(r) for r in conn.execute("SELECT * FROM media_items ORDER BY reviewed_at, item_id").fetchall()]
+        finally:
+            conn.close()
+    records = []
+    for it in items:
+        if not it.get("pp_id"):
+            continue
+        records.append({
+            "id_value": it["pp_id"],
+            "id_kind": "pp_id",
+            "pp_id": it["pp_id"],
+            "item_id": it["item_id"],
+            "location_id": it.get("location_id"),
+            "shoot_id": it.get("shoot_id"),
+            "sha256": it.get("sha256"),
+            "source_system": it.get("source_system") or "media-review",
+            "file_path": it.get("file_path"),
+        })
+    out = paths.exports / "identifier-repository.json"
+    atomic_write(out, json.dumps({
+        "schema": "air-identifier-repository/v1",
+        "pp_prefix": "PP",
+        "generated_at": utc_now(),
+        "count": len(records),
+        "identifiers": records,
+    }, indent=2, ensure_ascii=False) + "\n")
+    return out
+
+
+def mint_pp_ids(paths: Paths, *, item_ids: list[str] | None = None, actor: str = "myra") -> dict:
+    """Mint PP-prefixed pre-pipeline permanent identifiers for catalog items lacking pp_id."""
+    conn = connect_rw(paths)
+    try:
+        rows = [dict(r) for r in conn.execute("SELECT * FROM media_items ORDER BY reviewed_at, item_id").fetchall()]
+        target_set = set(item_ids) if item_ids else None
+        existing_pp = {r["pp_id"] for r in rows if r.get("pp_id")}
+        seq = len(existing_pp) + 1
+        minted = []
+        stamp = utc_now()
+        with owner_write(conn):
+            for it in rows:
+                if target_set is not None and it["item_id"] not in target_set:
+                    continue
+                if it.get("pp_id"):
+                    if not str(it["pp_id"]).startswith("PP"):
+                        raise CatalogError(f"Existing pp_id {it['pp_id']} violates PP prefix rule", code=2)
+                    continue
+                candidate = build_catalog_pp_id(it, seq)
+                while candidate in existing_pp:
+                    seq += 1
+                    candidate = build_catalog_pp_id(it, seq)
+                existing_pp.add(candidate)
+                seq += 1
+                conn.execute(
+                    "UPDATE media_items SET pp_id = ?, updated_by = ?, updated_at = ? WHERE item_id = ?",
+                    (candidate, actor, stamp, it["item_id"]),
+                )
+                conn.execute(
+                    "INSERT INTO audit_log(timestamp, actor, action, item_id, submission_id, before_json, after_json, note) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (stamp, actor, "mint-ppid", it["item_id"], None,
+                     json.dumps({"pp_id": None}), json.dumps({"pp_id": candidate}), "pre-pipeline permanent ID"),
+                )
+                minted.append({"item_id": it["item_id"], "pp_id": candidate})
+        repo_path = export_identifier_repository(paths)
+        return {"ok": True, "minted": len(minted), "items": minted, "repository": str(repo_path)}
+    finally:
+        conn.close()
