@@ -16,6 +16,7 @@ from pipeline.air.identity import (
 )
 from pipeline.air.journal import Journal
 from pipeline.air.paths import journal_path
+from pipeline.air.pp_ids import ensure_pp_prefix
 
 LOCATION_RADIUS_M = 150.0
 HOLD_DIAMETER_M = 400.0
@@ -95,6 +96,12 @@ def group_location(root: Path) -> dict:
                     status = excluded.status
                 """,
                 (location_id, lat, lon, 1.0, "assigned"),
+            )
+            journal.register_identifier(
+                location_id,
+                "location_id",
+                ensure_pp_prefix(location_id),
+                metadata={"latitude": lat, "longitude": lon},
             )
             for member in members:
                 journal.update_asset(member["temp_id"], location_id=location_id, location_confidence=1.0)
@@ -286,10 +293,21 @@ def assign_ids(root: Path, batch: str = "A01") -> dict:
                 parsed["unique"],
             )
             journal.update_asset(asset["temp_id"], compiled_id=compiled, workflow_state="IDENTIFIED")
+            pp_ref = asset["pp_id"] if "pp_id" in asset.keys() and asset["pp_id"] else ensure_pp_prefix(asset["temp_id"])
+            journal.register_identifier(
+                compiled,
+                "compiled_id",
+                pp_ref,
+                temp_id=asset["temp_id"],
+                compiled_id=compiled,
+                sha256=asset["sha256"],
+                metadata={"location_id": asset["location_id"], "batch": batch},
+            )
             renamed = _rename_placeholder(root, asset, compiled)
             if renamed:
                 journal.add_history(asset["temp_id"], asset["original_name"], renamed.name)
             written += 1
+        journal.export_identifier_repository(root)
         return {"compiled": written}
     finally:
         journal.close()

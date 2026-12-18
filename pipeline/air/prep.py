@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from pipeline.air.identity import build_keyframe_id, build_temp_id, parse_temp_id, unique4
+from pipeline.air.pp_ids import build_pp_id
 from pipeline.air.journal import Journal
 from pipeline.air.paths import ensure_folders, journal_path
 from pipeline.air.tags import load_presets
@@ -208,9 +209,11 @@ def scan(root: Path) -> dict:
         staged = _stage_name(root, temp_id, source.suffix.lower())
         shutil.copy2(source, staged)
         skip_reason = None if kind == "video" else "keyframes apply to video only"
+        pp_id = build_pp_id(kind, project=subfolder, shoot=captured.strftime("%y%m%d"), seq=sequence, sha256=digest, unique=token)
         journal.insert_asset(
             {
                 "temp_id": temp_id,
+                "pp_id": pp_id,
                 "media_kind": kind,
                 "original_name": source.name,
                 "original_path": str(source),
@@ -227,15 +230,32 @@ def scan(root: Path) -> dict:
             }
         )
         journal.add_history(temp_id, source.name, staged.name)
+        journal.register_identifier(
+            pp_id,
+            "pp_id",
+            pp_id,
+            temp_id=temp_id,
+            sha256=digest,
+            metadata={"original_name": source.name, "media_kind": kind, "subfolder": subfolder},
+        )
+        journal.register_identifier(
+            temp_id,
+            "temp_id",
+            pp_id,
+            temp_id=temp_id,
+            sha256=digest,
+            metadata={"original_name": source.name, "media_kind": kind},
+        )
         counts["assets"] += 1
         if kind == "video":
-            counts["keyframes"] += _write_keyframes(journal, root, source, temp_id)
-    summary = {**counts, "journal": str(journal.path)}
+            counts["keyframes"] += _write_keyframes(journal, root, source, temp_id, pp_id)
+    repo_file = journal.export_identifier_repository(root)
+    summary = {**counts, "journal": str(journal.path), "identifier_repository": str(repo_file)}
     journal.close()
     return summary
 
 
-def _write_keyframes(journal: Journal, root: Path, source: Path, temp_id: str) -> int:
+def _write_keyframes(journal: Journal, root: Path, source: Path, temp_id: str, pp_id: str | None = None) -> int:
     parsed = parse_temp_id(temp_id)
     duration = probe_duration(source)
     if duration is None:
@@ -257,5 +277,13 @@ def _write_keyframes(journal: Journal, root: Path, source: Path, temp_id: str) -
                 "extract_status": "extracted" if ok else "skipped",
             }
         )
+        if pp_id:
+            journal.register_identifier(
+                keyframe_id,
+                "keyframe_id",
+                pp_id,
+                temp_id=temp_id,
+                metadata={"label": label, "timestamp_s": timestamp},
+            )
         written += 1
     return written

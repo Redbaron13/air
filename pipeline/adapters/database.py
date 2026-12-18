@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import sqlite3
 from dataclasses import dataclass
+from pathlib import Path
 
 POSTGRES_PROVIDERS = {
     "postgres": "DATABASE_URL",
@@ -16,6 +17,35 @@ POSTGRES_PROVIDERS = {
     "neon": "NEON_DATABASE_URL",
     "cloudsql": "CLOUDSQL_DATABASE_URL",
 }
+
+EXPECTED_SCHEMA_TABLES = (
+    "assets",
+    "filename_history",
+    "duplicates",
+    "keyframes",
+    "tag_definitions",
+    "tag_assignments",
+    "tag_overrides",
+    "tag_proposals",
+    "ai_passes",
+    "locations",
+    "before_after_candidates",
+    "before_after_members",
+    "similar_shot_groups",
+    "similar_shot_members",
+    "overlap_links",
+    "overlap_members",
+    "model_view_sets",
+    "model_view_members",
+    "asset_relations",
+    "case_studies",
+    "asset_copies",
+    "public_copy_approvals",
+    "place_shoots",
+    "place_audit",
+    "publication_records",
+    "identifier_registry",
+)
 
 
 @dataclass(frozen=True)
@@ -74,3 +104,59 @@ def connect_postgres(url: str):
     import psycopg
 
     return psycopg.connect(url)
+
+
+def ensure_postgres_schema(url: str) -> list[str]:
+    """Apply pipeline/sql/init_schema.sql idempotently and return present table names."""
+    schema = Path(__file__).resolve().parents[1] / "sql" / "init_schema.sql"
+    ddl = schema.read_text(encoding="utf-8")
+    with connect_postgres(url) as conn:
+        conn.execute(ddl)
+        conn.commit()
+        rows = conn.execute(
+            "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename"
+        ).fetchall()
+    return [row[0] for row in rows]
+
+
+def database_health(selection: DatabaseSelection | None = None, *, sqlite_path: Path | None = None) -> dict:
+    """Probe SQLite and/or Postgres connectivity and schema parity without exposing secrets."""
+    selected = selection or select_database()
+    report = {
+        "provider": selected.provider,
+        "dialect": selected.dialect,
+        "configured": bool(selected.url) if selected.dialect == "postgres" else True,
+        "env_var": selected.env_var,
+        "reachable": False,
+        "missing_tables": [],
+    }
+    if selected.dialect == "sqlite":
+        target = Path(selected.url) if selected.url else sqlite_path
+        if target and target.is_file():
+            with connect_sqlite(str(target)) as conn:
+                present = {
+                    row[0]
+                    for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+                }
+            report["reachable"] = True
+            report["sqlite_path"] = str(target)
+            report["missing_tables"] = [t for t in EXPECTED_SCHEMA_TABLES if t not in present and t != "asset_relations"]
+        else:
+            report["reason"] = "SQLite journal file not initialized yet"
+        return report
+
+    if not selected.url:
+        report["reason"] = f"{selected.env_var} is not set"
+        return report
+    try:
+        with connect_postgres(selected.url) as conn:
+            conn.execute("SELECT 1").fetchone()
+            present = {
+                row[0]
+                for row in conn.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public'").fetchall()
+            }
+        report["reachable"] = True
+        report["missing_tables"] = [t for t in EXPECTED_SCHEMA_TABLES if t not in present]
+    except Exception as exc:
+        report["error"] = str(exc)
+    return report

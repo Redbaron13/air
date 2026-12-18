@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 
 ASSET_COLUMNS = (
     "temp_id",
+    "pp_id",
     "media_kind",
     "original_name",
     "original_path",
@@ -34,39 +36,20 @@ ASSET_COLUMNS = (
     "original_store",
     "agreement_score",
     "approval_state",
+    "place_code",
+    "shoot_code",
 )
 
 ASSET_UPDATES = {
-    "media_kind": "UPDATE assets SET media_kind = ? WHERE temp_id = ?",
-    "original_name": "UPDATE assets SET original_name = ? WHERE temp_id = ?",
-    "original_path": "UPDATE assets SET original_path = ? WHERE temp_id = ?",
-    "sha256": "UPDATE assets SET sha256 = ? WHERE temp_id = ?",
-    "byte_size": "UPDATE assets SET byte_size = ? WHERE temp_id = ?",
-    "subfolder": "UPDATE assets SET subfolder = ? WHERE temp_id = ?",
-    "sequence": "UPDATE assets SET sequence = ? WHERE temp_id = ?",
-    "captured_at": "UPDATE assets SET captured_at = ? WHERE temp_id = ?",
-    "latitude": "UPDATE assets SET latitude = ? WHERE temp_id = ?",
-    "longitude": "UPDATE assets SET longitude = ? WHERE temp_id = ?",
-    "altitude_m": "UPDATE assets SET altitude_m = ? WHERE temp_id = ?",
-    "gimbal_pitch": "UPDATE assets SET gimbal_pitch = ? WHERE temp_id = ?",
-    "shot_characteristic": "UPDATE assets SET shot_characteristic = ? WHERE temp_id = ?",
-    "workflow_state": "UPDATE assets SET workflow_state = ? WHERE temp_id = ?",
-    "location_id": "UPDATE assets SET location_id = ? WHERE temp_id = ?",
-    "location_confidence": "UPDATE assets SET location_confidence = ? WHERE temp_id = ?",
-    "compiled_id": "UPDATE assets SET compiled_id = ? WHERE temp_id = ?",
-    "alt_text": "UPDATE assets SET alt_text = ? WHERE temp_id = ?",
-    "rights_status": "UPDATE assets SET rights_status = ? WHERE temp_id = ?",
-    "skip_reason": "UPDATE assets SET skip_reason = ? WHERE temp_id = ?",
-    "resize_path": "UPDATE assets SET resize_path = ? WHERE temp_id = ?",
-    "staging_path": "UPDATE assets SET staging_path = ? WHERE temp_id = ?",
-    "original_store": "UPDATE assets SET original_store = ? WHERE temp_id = ?",
-    "agreement_score": "UPDATE assets SET agreement_score = ? WHERE temp_id = ?",
-    "approval_state": "UPDATE assets SET approval_state = ? WHERE temp_id = ?",
+    column: f"UPDATE assets SET {column} = ? WHERE temp_id = ?"
+    for column in ASSET_COLUMNS
+    if column != "temp_id"
 }
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS assets (
     temp_id TEXT PRIMARY KEY,
+    pp_id TEXT UNIQUE,
     media_kind TEXT NOT NULL,
     original_name TEXT NOT NULL,
     original_path TEXT,
@@ -241,7 +224,15 @@ CREATE TABLE IF NOT EXISTS model_view_members (
     PRIMARY KEY (set_id, temp_id)
 );
 
-CREATE TABLE IF NOT EXISTS public_copy_approvals(copy_id TEXT PRIMARY KEY,digest TEXT NOT NULL,object_key TEXT NOT NULL,reason TEXT NOT NULL,actor TEXT NOT NULL,approved_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS public_copy_approvals(
+    copy_id TEXT PRIMARY KEY,
+    digest TEXT NOT NULL,
+    object_key TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    approved_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS asset_copies (
     copy_id TEXT PRIMARY KEY,
     temp_id TEXT NOT NULL,
@@ -253,13 +244,73 @@ CREATE TABLE IF NOT EXISTS asset_copies (
     watermark_label TEXT
 );
 
+CREATE TABLE IF NOT EXISTS place_shoots (
+    cluster_id TEXT NOT NULL,
+    year INTEGER NOT NULL,
+    shoot_code TEXT NOT NULL,
+    visit_key TEXT NOT NULL,
+    PRIMARY KEY (cluster_id, year, visit_key)
+);
+
+CREATE TABLE IF NOT EXISTS place_audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    temp_id TEXT,
+    before_json TEXT,
+    after_json TEXT,
+    note TEXT
+);
+
 CREATE TABLE IF NOT EXISTS case_studies (
     case_id TEXT PRIMARY KEY,
     location_id TEXT,
     title TEXT,
     notes TEXT
 );
+
+CREATE TABLE IF NOT EXISTS publication_records (
+    pub_id TEXT PRIMARY KEY,
+    copy_id TEXT NOT NULL,
+    temp_id TEXT NOT NULL,
+    compiled_id TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    bucket TEXT NOT NULL,
+    endpoint TEXT,
+    object_key TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    remote_sha256 TEXT,
+    etag TEXT,
+    byte_size INTEGER NOT NULL,
+    manifest_hash TEXT,
+    reviewer TEXT,
+    rights_scope TEXT,
+    environment TEXT NOT NULL DEFAULT 'pilot',
+    verified INTEGER NOT NULL DEFAULT 0,
+    verified_at TEXT,
+    release_revision TEXT,
+    status TEXT NOT NULL,
+    error TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS identifier_registry (
+    id_value TEXT PRIMARY KEY,
+    id_kind TEXT NOT NULL,
+    pp_id TEXT NOT NULL,
+    temp_id TEXT,
+    compiled_id TEXT,
+    sha256 TEXT,
+    source_system TEXT NOT NULL DEFAULT 'pipeline',
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
 """
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
 class Journal:
@@ -270,8 +321,13 @@ class Journal:
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
         columns = {row[1] for row in self.conn.execute("PRAGMA table_info(assets)")}
-        if "approval_state" not in columns:
-            self.conn.execute("ALTER TABLE assets ADD COLUMN approval_state TEXT")
+        for col in ("approval_state", "place_code", "shoot_code", "pp_id"):
+            if col not in columns:
+                self.conn.execute(f"ALTER TABLE assets ADD COLUMN {col} TEXT")
+        loc_cols = {row[1] for row in self.conn.execute("PRAGMA table_info(locations)")}
+        if "place_code" not in loc_cols:
+            self.conn.execute("ALTER TABLE locations ADD COLUMN place_code TEXT")
+        self.conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS ix_assets_pp_id ON assets(pp_id) WHERE pp_id IS NOT NULL")
         self.conn.commit()
 
     def close(self) -> None:
@@ -284,11 +340,6 @@ class Journal:
 
     @contextmanager
     def transaction(self):
-        """Run the block on this connection and commit once.
-
-        Use the yielded connection for statements in the block. ``execute``
-        commits on its own, so it would end this transaction early.
-        """
         self.conn.execute("BEGIN")
         try:
             yield self.conn
@@ -337,16 +388,10 @@ class Journal:
         unknown = set(row) - set(ASSET_COLUMNS)
         if unknown:
             raise ValueError(f"unknown asset column: {sorted(unknown)[0]}")
+        cols = ", ".join(ASSET_COLUMNS)
+        placeholders = ", ".join("?" for _ in ASSET_COLUMNS)
         self.execute(
-            """
-            INSERT INTO assets(
-                temp_id, media_kind, original_name, original_path, sha256, byte_size,
-                subfolder, sequence, captured_at, latitude, longitude, altitude_m,
-                gimbal_pitch, shot_characteristic, workflow_state, location_id,
-                location_confidence, compiled_id, alt_text, rights_status, skip_reason,
-                resize_path, staging_path, original_store, agreement_score, approval_state
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
+            f"INSERT INTO assets({cols}) VALUES ({placeholders})",
             tuple(row.get(name) if name != "workflow_state" else row.get(name) or "INGESTED" for name in ASSET_COLUMNS),
         )
 
@@ -507,3 +552,105 @@ class Journal:
             "SELECT * FROM keyframes WHERE parent_temp_id = ? ORDER BY timestamp_s",
             (parent_temp_id,),
         )
+
+    def register_identifier(
+        self,
+        id_value: str,
+        id_kind: str,
+        pp_id: str,
+        *,
+        temp_id: str | None = None,
+        compiled_id: str | None = None,
+        sha256: str | None = None,
+        source_system: str = "pipeline",
+        metadata: dict | None = None,
+    ) -> None:
+        from pipeline.air.pp_ids import validate_pp_id
+
+        checked_pp = validate_pp_id(pp_id)
+        self.execute(
+            """
+            INSERT INTO identifier_registry(
+                id_value, id_kind, pp_id, temp_id, compiled_id, sha256, source_system, metadata_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id_value) DO UPDATE SET
+                pp_id = excluded.pp_id,
+                temp_id = COALESCE(excluded.temp_id, identifier_registry.temp_id),
+                compiled_id = COALESCE(excluded.compiled_id, identifier_registry.compiled_id),
+                sha256 = COALESCE(excluded.sha256, identifier_registry.sha256),
+                metadata_json = excluded.metadata_json
+            """,
+            (
+                id_value,
+                id_kind,
+                checked_pp,
+                temp_id,
+                compiled_id,
+                sha256,
+                source_system,
+                json.dumps(metadata or {}, sort_keys=True),
+                _now_iso(),
+            ),
+        )
+
+    def identifiers(self, id_kind: str | None = None) -> list[dict]:
+        if id_kind:
+            rows = self.query(
+                "SELECT * FROM identifier_registry WHERE id_kind = ? ORDER BY created_at, id_value",
+                (id_kind,),
+            )
+        else:
+            rows = self.query("SELECT * FROM identifier_registry ORDER BY created_at, id_value")
+        return [dict(row) for row in rows]
+
+    def export_identifier_repository(self, root: Path, *, mirror_path: Path | None = None) -> Path:
+        from pipeline.air.pp_ids import write_identifier_repository
+
+        return write_identifier_repository(self.identifiers(), root / "exports" / "identifier-repository.json", mirror_path=mirror_path)
+
+    def record_publication(self, record: dict) -> None:
+        self.execute(
+            """
+            INSERT INTO publication_records(
+                pub_id, copy_id, temp_id, compiled_id, provider, bucket, endpoint,
+                object_key, sha256, remote_sha256, etag, byte_size, manifest_hash,
+                reviewer, rights_scope, environment, verified, verified_at,
+                release_revision, status, error, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(pub_id) DO UPDATE SET
+                remote_sha256 = excluded.remote_sha256,
+                etag = excluded.etag,
+                verified = excluded.verified,
+                verified_at = excluded.verified_at,
+                status = excluded.status,
+                error = excluded.error
+            """,
+            (
+                record["pub_id"],
+                record["copy_id"],
+                record["temp_id"],
+                record["compiled_id"],
+                record["provider"],
+                record["bucket"],
+                record.get("endpoint"),
+                record["object_key"],
+                record["sha256"],
+                record.get("remote_sha256"),
+                record.get("etag"),
+                int(record.get("byte_size") or 0),
+                record.get("manifest_hash"),
+                record.get("reviewer"),
+                record.get("rights_scope"),
+                record.get("environment") or "pilot",
+                int(record.get("verified") or 0),
+                record.get("verified_at"),
+                record.get("release_revision"),
+                record["status"],
+                record.get("error"),
+                record.get("created_at") or _now_iso(),
+            ),
+        )
+
+    def publications(self) -> list[dict]:
+        rows = self.query("SELECT * FROM publication_records ORDER BY created_at, pub_id")
+        return [dict(row) for row in rows]

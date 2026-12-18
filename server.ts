@@ -43,7 +43,7 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
-const HOST = "0.0.0.0";
+const HOST = process.env.HOST || "127.0.0.1";
 const ALLOWED_MODELS = new Set(["moondream", "llava", "llama3.1"]);
 
 const app = express();
@@ -284,6 +284,17 @@ app.post("/api/pipeline/run-cloud", (_req, res) => {
 
 // ---- Review Console API (/api/review/*)
 const review = express.Router();
+
+review.get("/pending", (_req, res) => {
+  if (journalExists()) {
+    try {
+      return res.json(readPendingReviewItems().map(pendingFromJournal));
+    } catch (err) {
+      return sendJournalError(res, err);
+    }
+  }
+  return res.json(store.joinedAssets().filter((a) => a.workflow_state === "PENDING_HUMAN"));
+});
 
 review.get("/overview", (_req, res) => {
   const assets = store.joinedAssets();

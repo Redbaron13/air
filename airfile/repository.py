@@ -68,3 +68,19 @@ def verify(root, receipt):
         raise ValueError("Preserved object missing. Inspect the mounted store and recover from a verified copy.")
     actual = sha(path)
     return {"match":actual==expected,"expected":expected,"actual":actual,"bytes":path.stat().st_size}
+
+
+def export_identifiers(root):
+    """Persist all AIRFILE identifiers with PP- pre-pipeline permanent links into a repository JSON."""
+    out = Path(root) / "identifier-repository.json"
+    records = []
+    with contextlib.closing(db(root)) as c:
+        for row in c.execute("SELECT token, kind, code FROM issued ORDER BY rowid").fetchall():
+            records.append({"id_value": row["code"], "id_kind": row["kind"], "pp_id": "PP-" + row["code"], "token": row["token"]})
+        for row in c.execute("SELECT token, asn, doc, status, first_hash FROM labels ORDER BY asn").fetchall():
+            records.append({"id_value": row["doc"], "id_kind": "label", "pp_id": "PP-" + row["doc"], "asn": row["asn"], "status": row["status"], "sha256": row["first_hash"]})
+        for row in c.execute("SELECT hash, training, tmp, batch FROM media_ids ORDER BY rowid").fetchall():
+            records.append({"id_value": row["tmp"], "id_kind": "tmp_training" if row["training"] else "tmp", "pp_id": "PP-" + row["tmp"], "sha256": row["hash"], "batch": row["batch"]})
+    payload = {"schema": "airfile-identifier-repository/v1", "pp_prefix": "PP", "count": len(records), "identifiers": records}
+    out.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return out

@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import catalog as C  # noqa: E402
 
 OWNER_COMMANDS = {"init", "ingest-inbox", "review-queue", "approve-submission",
-                  "reject-submission", "import-json", "export-all", "regroup", "merge-locations"}
+                  "reject-submission", "import-json", "export-all", "regroup", "merge-locations", "mint-ppid"}
 
 
 def _print_rows(rows: list[dict]) -> None:
@@ -163,6 +163,12 @@ def build_parser() -> argparse.ArgumentParser:
     mg.add_argument("--actor", default="myra")
     mg.add_argument("--reason", required=True)
     mg.add_argument("--json", action="store_true")
+
+    mp = sub.add_parser("mint-ppid", help="[Myra] mint PP- pre-pipeline permanent IDs and export repository")
+    mp.add_argument("--owner-myra", action="store_true")
+    mp.add_argument("--item", action="append")
+    mp.add_argument("--actor", default="myra")
+    mp.add_argument("--json", action="store_true")
     return p
 
 
@@ -302,6 +308,11 @@ def main(argv=None) -> int:
 
         if args.cmd == "merge-locations":
             res = C.merge_locations(paths, args.source, args.into, actor=args.actor, reason=args.reason)
+            _out(res, args.json)
+            return 0
+
+        if args.cmd == "mint-ppid":
+            res = C.mint_pp_ids(paths, item_ids=args.item, actor=args.actor)
             _out(res, args.json)
             return 0
 

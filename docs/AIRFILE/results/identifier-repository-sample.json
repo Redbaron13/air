@@ -1,0 +1,118 @@
+{
+  "schema": "air-identifier-repository/v1",
+  "pp_prefix": "PP",
+  "generated_at": "2026-12-12T00:15:48+00:00",
+  "count": 10,
+  "identifiers": [
+    {
+      "id_value": "P3UO5_11D26191545-AA001",
+      "id_kind": "temp_id",
+      "pp_id": "PP-AA-0000-261211-PHO0001-3UO5",
+      "temp_id": "P3UO5_11D26191545-AA001",
+      "compiled_id": null,
+      "sha256": "84dd4713cdafd43a7debbd6e668c5ba2ad7e2b3a858367e3999a6350b50c1179",
+      "source_system": "pipeline",
+      "metadata_json": "{\"media_kind\": \"still\", \"original_name\": \"DJI_0001.JPG\"}",
+      "created_at": "2026-12-12T00:15:45+00:00"
+    },
+    {
+      "id_value": "PP-AA-0000-261211-PHO0001-3UO5",
+      "id_kind": "pp_id",
+      "pp_id": "PP-AA-0000-261211-PHO0001-3UO5",
+      "temp_id": "P3UO5_11D26191545-AA001",
+      "compiled_id": null,
+      "sha256": "84dd4713cdafd43a7debbd6e668c5ba2ad7e2b3a858367e3999a6350b50c1179",
+      "source_system": "pipeline",
+      "metadata_json": "{\"media_kind\": \"still\", \"original_name\": \"DJI_0001.JPG\", \"subfolder\": \"AA\"}",
+      "created_at": "2026-12-12T00:15:45+00:00"
+    },
+    {
+      "id_value": "11D26-001Y1WPHOA01-3UO5",
+      "id_kind": "compiled_id",
+      "pp_id": "PP-AA-0000-261211-PHO0001-3UO5",
+      "temp_id": "P3UO5_11D26191545-AA001",
+      "compiled_id": "11D26-001Y1WPHOA01-3UO5",
+      "sha256": "84dd4713cdafd43a7debbd6e668c5ba2ad7e2b3a858367e3999a6350b50c1179",
+      "source_system": "pipeline",
+      "metadata_json": "{\"batch\": \"A01\", \"location_id\": \"LY1W5KQ\"}",
+      "created_at": "2026-12-12T00:15:47+00:00"
+    },
+    {
+      "id_value": "K7d5",
+      "id_kind": "place_code",
+      "pp_id": "PP-PLC-K7D5",
+      "temp_id": null,
+      "compiled_id": null,
+      "sha256": null,
+      "source_system": "pipeline",
+      "metadata_json": "{\"cluster_id\": \"LY1W5KQ\"}",
+      "created_at": "2026-12-12T00:15:47+00:00"
+    },
+    {
+      "id_value": "LY1W5KQ",
+      "id_kind": "location_id",
+      "pp_id": "PP-LY1W5KQ",
+      "temp_id": null,
+      "compiled_id": null,
+      "sha256": null,
+      "source_system": "pipeline",
+      "metadata_json": "{\"latitude\": 40.76, \"longitude\": -74.2119444444444}",
+      "created_at": "2026-12-12T00:15:47+00:00"
+    },
+    {
+      "id_value": "NG636",
+      "id_kind": "shoot_code",
+      "pp_id": "PP-AA-0000-261211-PHO0001-3UO5",
+      "temp_id": "P3UO5_11D26191545-AA001",
+      "compiled_id": null,
+      "sha256": null,
+      "source_system": "pipeline",
+      "metadata_json": "{\"cluster_id\": \"LY1W5KQ\", \"place_code\": \"K7d5\"}",
+      "created_at": "2026-12-12T00:15:47+00:00"
+    },
+    {
+      "id_value": "1T6-3UO5-I10",
+      "id_kind": "copy_id",
+      "pp_id": "PP-AA-0000-261211-PHO0001-3UO5",
+      "temp_id": "P3UO5_11D26191545-AA001",
+      "compiled_id": "11D26-001Y1WPHOA01-3UO5",
+      "sha256": "8663fe75064f4511db72d9b349f8ac2ac7330c42cd6c112c1cd358c6cca0af32",
+      "source_system": "pipeline",
+      "metadata_json": "{\"object_key\": \"bam/web/stills/11D26-001Y1WPHOA01-3UO5/1T6.webp\", \"width\": 1600}",
+      "created_at": "2026-12-12T00:15:48+00:00"
+    },
+    {
+      "id_value": "2D4-3UO5-I10",
+      "id_kind": "copy_id",
+      "pp_id": "PP-AA-0000-261211-PHO0001-3UO5",
+      "temp_id": "P3UO5_11D26191545-AA001",
+      "compiled_id": "11D26-001Y1WPHOA01-3UO5",
+      "sha256": "8663fe75064f4511db72d9b349f8ac2ac7330c42cd6c112c1cd358c6cca0af32",
+      "source_system": "pipeline",
+      "metadata_json": "{\"object_key\": \"bam/web/stills/11D26-001Y1WPHOA01-3UO5/2D4.webp\", \"width\": 2560}",
+      "created_at": "2026-12-12T00:15:48+00:00"
+    },
+    {
+      "id_value": "3M2-3UO5-I10",
+      "id_kind": "copy_id",
+      "pp_id": "PP-AA-0000-261211-PHO0001-3UO5",
+      "temp_id": "P3UO5_11D26191545-AA001",
+      "compiled_id": "11D26-001Y1WPHOA01-3UO5",
+      "sha256": "8663fe75064f4511db72d9b349f8ac2ac7330c42cd6c112c1cd358c6cca0af32",
+      "source_system": "pipeline",
+      "metadata_json": "{\"object_key\": \"bam/web/stills/11D26-001Y1WPHOA01-3UO5/3M2.webp\", \"width\": 320}",
+      "created_at": "2026-12-12T00:15:48+00:00"
+    },
+    {
+      "id_value": "6M7-3UO5-I10",
+      "id_kind": "copy_id",
+      "pp_id": "PP-AA-0000-261211-PHO0001-3UO5",
+      "temp_id": "P3UO5_11D26191545-AA001",
+      "compiled_id": "11D26-001Y1WPHOA01-3UO5",
+      "sha256": "8663fe75064f4511db72d9b349f8ac2ac7330c42cd6c112c1cd358c6cca0af32",
+      "source_system": "pipeline",
+      "metadata_json": "{\"object_key\": \"bam/web/stills/11D26-001Y1WPHOA01-3UO5/6M7.webp\", \"width\": 800}",
+      "created_at": "2026-12-12T00:15:48+00:00"
+    }
+  ]
+}
