@@ -1,0 +1,205 @@
+{
+  "timestamp": "2026-12-21T20:58:05+00:00",
+  "real_world_walkthrough": {
+    "step0_inventory_files": 16,
+    "step0_ids_minted": 0,
+    "hainesport_run": {
+      "intake_count": 16,
+      "unique_media": 8,
+      "exact_duplicates": 1,
+      "zero_byte_files": 1,
+      "sidecars_linked": 5,
+      "sidecars_orphaned": 0,
+      "unrecognized_files": [
+        "DJI_DLogM_Rec709.cube",
+        "hainesport_edit.drp"
+      ],
+      "elapsed_ms": 134.4
+    },
+    "eastorange_precursor_link": {
+      "ppid": "PP-EOHL-K4P2-NG636-V0001",
+      "webid": "W-42D7S0MF-C",
+      "derivatives": [
+        "W-42D7S0MF-C_1920w.webp",
+        "W-42D7S0MF-C_thumb.webp",
+        "W-42D7S0MF-C_proof.jpg"
+      ],
+      "ivids_count": 8,
+      "lookup_hits_for_ppid": 2,
+      "lookup_match_kinds": [
+        "current",
+        "alias"
+      ]
+    },
+    "urgent_batch_under_5": 3,
+    "mapping_batch_650": {
+      "unique_media": 650,
+      "elapsed_ms": 4541.8,
+      "distinct_tmp_batches": [
+        "A0001",
+        "A0002"
+      ]
+    },
+    "lightroom_xmp_sha_mutated": true,
+    "promoted_spec04_relpath": "BAM/2026/2026-12-21_hainesport-listing/REHP_DJI_0001.DNG",
+    "client_delivery_sample": {
+      "client_code": "M0R2R",
+      "delivery_set": "BAM-HAINESPORT-LISTING_D01",
+      "expiry": "2027-01-20T20:58:11+00:00",
+      "files": [
+        "M0R2R-HAINLST-2ZW1-S02_0001.mp4"
+      ]
+    },
+    "arc_sample": "ARC-2026-00001-K",
+    "cko_sample": "CKO-R6EBBBJT-O",
+    "audit_log_rows": 1348,
+    "audit_chain_intact": true
+  },
+  "sql_flaw_probes": {
+    "ppid_null_unique_bug": {
+      "reproduced": true,
+      "detail": "TWO distinct PPIDs with identical seq=55 (NULL frame/clip/rendition) silently inserted!"
+    },
+    "alias_ambiguous_target_bug": {
+      "reproduced": true,
+      "detail": "Single alias resolves to 2 different target_uids!"
+    },
+    "link_update_allowed_bug": {
+      "reproduced": true,
+      "detail": "UPDATE mutated append-only ids.link from 'companion_of' to 'tampered_rel' (no BEFORE UPDATE trigger)!"
+    },
+    "identifier_delete_vs_update": {
+      "delete_blocked": true,
+      "update_allowed_bug": true
+    },
+    "derivative_dup_rendition_bug": {
+      "reproduced": true,
+      "detail": "2 rows with same (parent_uid, '1920w') inserted!"
+    },
+    "place_self_merge_bug": {
+      "reproduced": true,
+      "detail": "ids.place allowed active row with merged_into = itself!"
+    },
+    "tt_item_inconsistent_label_bug": {
+      "reproduced": true,
+      "detail": "relation_label='V000' accepted with relation_status='none' and NULL family_root_uid!"
+    },
+    "content_null_bytes_bug": {
+      "reproduced": true,
+      "detail": "ids.content accepted NULL bytes!"
+    },
+    "request_id_idempotency_ok": true,
+    "sequence_block_sequential_overlap_blocked": true
+  },
+  "identifier_stress": {
+    "tt_id_lex_sort_actual": [
+      "TT0001A",
+      "TT9999A",
+      "TT0000B",
+      "TT9999B",
+      "TT0000C",
+      "TT0000Z",
+      "TT9999Z"
+    ],
+    "tt_id_lex_sort_broken": [
+      "TT0000B",
+      "TT0000C",
+      "TT0000Z",
+      "TT0001A",
+      "TT9999A",
+      "TT9999B",
+      "TT9999Z"
+    ],
+    "tt_id_digit_end_5k": {
+      "elapsed_ms": 128.8,
+      "avg_draws": 4.41,
+      "max_draws": 28,
+      "ilou_check_pct": 15.82
+    },
+    "tt_id_letter_end_5k": {
+      "elapsed_ms": 153.8,
+      "avg_draws": 5.1,
+      "max_draws": 43,
+      "ilou_check_pct": 0.0
+    },
+    "webid_ilou_check_pct_10k": 15.24,
+    "pipeline_version_limits": {
+      "max_patches_per_minor": 32,
+      "max_minors_per_major_unique_left": 32,
+      "max_majors_lifetime": 32
+    },
+    "shoot_id_edge_cases": {
+      "dec11_2026_9am": "NG636",
+      "dec11_2036_9am_10yr_collision": "NH636",
+      "collision_2026_vs_2036": false,
+      "dec11_2027_9am_odd_year": "7NG36",
+      "dec11_2026_9am_visit0": "NG636",
+      "dec11_2026_9am_visit4_overflow": "NG640",
+      "dec11_2026_10am_visit0": "NG640",
+      "visit4_collides_with_10am": true,
+      "dec11_2026_23pm_visit3": "NG695",
+      "leap_2028_dec31_9am": "OB836"
+    }
+  },
+  "offline_sync_simulation": {
+    "reserved_block_minting_safe": true,
+    "provisional_random_collision_note": "Offline random WEBIDs/TT-IDs must stay status='provisional' until cloud confirms unique (family, id_norm). Note: offline files delivered to clients before sync could expose provisional IDs that later get redrawn!",
+    "restore_lock_check": "Counter max(next_value) MUST exceed MAX(seq_val) in ids.tt_item and MAX(seq) in ids.website_ppid before unlocking minting."
+  },
+  "blockers_hit": [
+    {
+      "code": "PPID_PRECURSOR_CONTENT_FK",
+      "stage": "Step 12 (Pre-pipeline)",
+      "issue": "Pre-pipeline PPID mint with sha256 fails `FOREIGN KEY (sha256) REFERENCES ids.content(sha256)` because the pipeline has not ingested the file into `ids.content` yet!",
+      "workaround": "Auto-registered a minimal `ids.content` stub row (bytes=NULL) so precursor PPID can store its SHA-256 for later linking \u2014 which in turn relies on `ids.content.bytes` being nullable!"
+    },
+    {
+      "code": "ZERO_BYTE_CONTENT",
+      "stage": "S2",
+      "issue": "0-byte file REHP_DJI_0099_corrupt.DNG hashes to empty SHA-256 (e3b0c44298fc...) and v0.8 SQL accepts it!",
+      "workaround": "Recorded in content table and flagged to review_queue so the defect is surfaced."
+    },
+    {
+      "code": "SIDECAR_FK_MISMATCH",
+      "stage": "S3",
+      "issue": "Spec says sidecars get NO TMP/TT-ID and link via `companion_of`, but `ids.link.from_uid` has a FOREIGN KEY to `ids.identifier(id_uid)`!",
+      "workaround": "Minted provisional `SC-<sha12>` wrapper row under family TMP in sandbox so `companion_of` FK succeeds. Real schema needs a `sidecar` family or nullable/intake FK!"
+    },
+    {
+      "code": "TMP_BATCH_UNDER_5",
+      "stage": "S3",
+      "issue": "Batch has 2 media files (<5 minimum; spec waits up to 24h).",
+      "workaround": "Bypassed 24h wait in sandbox so urgent small shoots are testable."
+    },
+    {
+      "code": "PRECURSOR_POISONS_EXACT_DUP_CHECK",
+      "stage": "S2",
+      "issue": "Pre-pipeline PPID already registered 1c79e9d9595e... in `ids.content`, causing a naive S2 `EXISTS(ids.content)` check to falsely skip minting TT-ID and TMP on the file's real first pipeline arrival!",
+      "workaround": "Checked `EXISTS(ids_identifier WHERE family IN ('TT','TMP'))` instead of `ids_content` alone, and backfilled `bytes` & `mime_type` on the stub content row."
+    },
+    {
+      "code": "TMP_BATCH_UNDER_5",
+      "stage": "S3",
+      "issue": "Batch has 3 media files (<5 minimum; spec waits up to 24h).",
+      "workaround": "Bypassed 24h wait in sandbox so urgent small shoots are testable."
+    },
+    {
+      "code": "TMP_BATCH_OVER_600",
+      "stage": "S3",
+      "issue": "Batch has 650 media files (>600 max; >676 overflows AA..ZZ pos!).",
+      "workaround": "Chunked into sub-batches of 600."
+    }
+  ],
+  "sqlite_mirror_gaps": [
+    "No schemas in SQLite: requires either table prefixes (ids_*) or 5 separate ATTACHed DB files (breaks cross-schema FKs!).",
+    "No GENERATED ALWAYS AS IDENTITY: mapped to INTEGER PRIMARY KEY AUTOINCREMENT.",
+    "No PostgreSQL regex operator (~): SQLite requires GLOB/custom Python REGEXP function (not persisted across raw sqlite3 CLI opens!).",
+    "No timestamptz type: stored as ISO-8601 UTC TEXT; timezone/DST arithmetic lost at SQL layer.",
+    "No partial unique index without careful syntax; SQLite supports WHERE clauses on CREATE UNIQUE INDEX, so id_format_one_active works.",
+    "No PostgreSQL roles/GRANTs: SQLite cannot enforce id_service / opra_reader / myra_owner DB-level RBAC!",
+    "No EXCLUDE USING gist (range overlap constraint): sync_sequence_block overlap relies on trigger (non-serializable under concurrency).",
+    "No NULLS NOT DISTINCT in SQLite: UNIQUE(seq, frame_no, clip_no, rendition) silently allows duplicate NULL rows (same bug as PG default!).",
+    "No jsonb / structural validation on audit_log before_json/after_json.",
+    "No pg_dump logical parity: SQLite uses .backup / file copy with WAL checkpointing."
+  ]
+}

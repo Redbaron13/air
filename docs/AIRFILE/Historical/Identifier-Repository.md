@@ -1,3 +1,6 @@
+> [!WARNING]
+> **RETIRED (Dec 21, 2026):** The PR #17 `PP-` identifier repository format documented below was retired into the read-only `expired` schema. `PP-` is now exclusively for merged **website PPIDs** (6-digit `SEQ`), and pipeline tracking uses **`TT-ID`** (`TT{L}{NNNN}-{VVV}{RRRRRR}-{C}`, ISO 7064 Mod 37,36). See [`docs/AIRFILE/Start-Here.md`](../Start-Here.md).
+
 # Pre-Pipeline Permanent (`PP-`) Identifier System & Repository
 
 **Effective:** December 12, 2026  
