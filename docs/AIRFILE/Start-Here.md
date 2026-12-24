@@ -8,6 +8,7 @@ Open `AIRFILE` as an Obsidian vault. Only **active v1.0.0-rc documents** are lin
 | Your task | Active File |
 | :--- | :--- |
 | **Master Architecture, Full Conflict Audit & Network Topology** (all systems, AI gateway, LAN/Tailscale) | [30 Master Architecture, Conflict Audit and Network Topology](bam-records-vault-v1.0.0-rc/30%20Master%20Architecture%2C%20Conflict%20Audit%20and%20Network%20Topology.md) |
+| **HP Server Diagnostics & Proxmox Cutover Plan** (pre-install tests, VMs 101–104) | [31 HP Server Diagnostics and Proxmox Cutover Plan](bam-records-vault-v1.0.0-rc/31%20HP%20Server%20Diagnostics%20and%20Proxmox%20Cutover%20Plan.md) |
 | **Master AIRFILE Specification** (BAM Media Pipeline inside full protocol) | [26 Revised AIRFILE Specification (BAM Media Pipeline)](bam-records-vault-v1.0.0-rc/26%20Revised%20AIRFILE%20Specification%20%28BAM%20Media%20Pipeline%29.md) |
 | **Understand why every v0.9.1/v1.0.0-rc change was made** (alternatives & pipeline impact) | [28 v0.9.1 Revision Rationale and Change Summary](bam-records-vault-v1.0.0-rc/28%20v0.9.1%20Revision%20Rationale%20and%20Change%20Summary.md) |
 | **Browse the full v1.0.0-rc vault index** (all 33 active/supporting notes) | [00 Start Here (Vault Index)](bam-records-vault-v1.0.0-rc/00%20Start%20Here.md) |
