@@ -2,12 +2,29 @@
 
 from __future__ import annotations
 
+import json
 import os
 import random
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from airfile import bamid, v1_ids
+_REPO_ROOT = str(Path(__file__).resolve().parents[1])
+_AIRFILE_DIR = str(Path(__file__).resolve().parent)
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+try:
+    from airfile import bamid, v1_ids
+except (ImportError, ModuleNotFoundError):
+    if _AIRFILE_DIR not in sys.path:
+        sys.path.insert(0, _AIRFILE_DIR)
+    import bamid  # type: ignore[no-redef]
+    import v1_ids  # type: ignore[no-redef]
+
+from pipeline.adapters.database import resolve_sync_url
 
 
 class TestV1Identifiers(unittest.TestCase):
@@ -76,8 +93,9 @@ class TestV1Identifiers(unittest.TestCase):
         self.assertEqual(f2, "K7Q2M-M3P8_00042.dng")
 
     def test_bamid_opt_in_iso7064_mode(self) -> None:
-        # Default stays legacy CRC-32 for backward compatibility with existing tests
-        self.assertEqual(bamid.checked("W-7KQ2M9XD"), "W-7KQ2M9XD-I")
+        # Explicit legacy CRC-32 mode stays available for backward compatibility
+        with patch.dict(os.environ, {"AIRFILE_CHECK_ALGO": "crc32_mod26"}):
+            self.assertEqual(bamid.checked("W-7KQ2M9XD"), "W-7KQ2M9XD-I")
         # Opt-in v1.0.0-rc mode switches cleanly to ISO 7064 Mod 37,36
         with patch.dict(os.environ, {"AIRFILE_CHECK_ALGO": "iso7064_mod37_36"}):
             self.assertEqual(bamid.checked("W-7KQ2M9XD"), "W-7KQ2M9XD-T")
@@ -86,6 +104,34 @@ class TestV1Identifiers(unittest.TestCase):
             self.assertEqual((scope, n), ("DOC", 1))
             with self.assertRaises(ValueError):
                 bamid.parse("record", "DOC-0000001-H")  # legacy CRC-32 rejected under Mod 37,36!
+
+    def test_repository_export_retires_pr17_pp_links(self) -> None:
+        if _AIRFILE_DIR not in sys.path:
+            sys.path.insert(0, _AIRFILE_DIR)
+        import engine
+        import repository
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            engine.init(root)
+            with engine.db(root) as c, c:
+                code = bamid.issue(c, "record", "content", "unit", "test")
+                c.execute("INSERT INTO labels(token, asn, doc, status, first_hash) VALUES ('tok', 1, ?, 'reserved', NULL)", (code,))
+            out = repository.export_identifiers(root)
+            payload = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(payload["schema"], "airfile-identifier-repository/v2")
+            self.assertTrue(payload["retired_pr17_pp_prefix"])
+            for row in payload["identifiers"]:
+                self.assertNotIn("pp_id", row)
+                self.assertFalse(str(row["id_value"]).startswith("PP-DOC-"))
+
+    def test_neon_sync_url_fallback_keeps_registry_separate(self) -> None:
+        url = resolve_sync_url(neon=True, environ={"DATABASE_URL_BAM_PIPELINE": "postgresql://example/bam_pipeline"})
+        self.assertEqual(url, "postgresql://example/bam_pipeline")
+        url_dev = resolve_sync_url(neon=True, environ={"DATABASE_URL_BAM_PIPELINE_DEV": "postgresql://example/bam_pipeline_dev"})
+        self.assertEqual(url_dev, "postgresql://example/bam_pipeline_dev")
+        # DATABASE_URL_BAM_REGISTRY is for the separate 48-table ID DB — must NOT leak into 26-table media sync!
+        self.assertIsNone(resolve_sync_url(neon=True, environ={"DATABASE_URL_BAM_REGISTRY": "postgresql://example/bam-registry"}))
 
 
 if __name__ == "__main__":

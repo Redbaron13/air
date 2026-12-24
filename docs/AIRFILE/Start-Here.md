@@ -20,6 +20,8 @@ Open `AIRFILE` as an Obsidian vault. Only **active v1.0.0-rc documents** are lin
 | **Backups, ≥60–90 day object lock, restore tests & deletion gate** | [10 Backups and Deletion Gate](bam-records-vault-v1.0.0-rc/10%20Backups%20and%20Deletion%20Gate.md) |
 | **Security & Go-Live P0 checklist** (2FA, vaulting, `rokbot` split, `UGREENlink`) | [17 Access and Go-Live Security Gate](bam-records-vault-v1.0.0-rc/17%20Access%20and%20Go-Live%20Security%20Gate.md) |
 | **Review SOP for Myra** (no `mtime` fallback, LR triage reuse, backup reviewer) | [24 Compiled ID Review Guidance for Myra](bam-records-vault-v1.0.0-rc/24%20Compiled%20ID%20Review%20Guidance%20for%20Myra.md) |
+| **Ranked Recommendations, Gap Resolutions & Roadmap** (Ranks 1–18, alternates & impact) | [Recommendations and Gap Resolution v1.0.0](v1.0.0-rc-review/Recommendations-and-Gap-Resolution-v1.0.0.md) |
+| **Policies, SOPs (1–10), Unintended Consequences & Software Matrix** | [Policies and Procedures v1.0.0](v1.0.0-rc-review/Policies-and-Procedures-v1.0.0.md) |
 | **Read the full engineering audit & stress-test findings** | [BAM Pipeline Review Report](v1.0.0-rc-review/bam_pipeline_review_report.md) |
 | **Inspect or run the sandboxed prototype & unit tests** (11/11 passing) | [`v1.0.0-rc-review/bam_sandbox/`](v1.0.0-rc-review/bam_sandbox/) |
 

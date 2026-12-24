@@ -20,6 +20,8 @@ jobs:
         run: |
           ./airfile-run doctor
           python -m unittest discover -s pipeline/tests
+          python -m unittest discover -s media-review/tests -v
+          AIRFILE_CHECK_ALGO=iso7064_mod37_36 python -m unittest airfile.test_v1_ids -v
           (cd airfile && python -m unittest discover -v)
       - name: Run disposable operator workload
         run: |

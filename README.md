@@ -1,268 +1,365 @@
 # AIR — Baron Records Management System (`Redbaron13/air`)
 
-> [!IMPORTANT]
-> **Canonical Source of Truth — `v1.0.0-rc` (December 23, 2026)**
-> **`Redbaron13/air` (`AIR`)** is the authoritative source of truth for the **entire Baron Records Management System**, with the **`bam-media-pipeline`** nested inside it.
+> **One Unified System (`v1.0.0-rc`, Dec 24, 2026)**
+> **`Redbaron13/air`** is the single authoritative source of truth for the **entire Baron Records Management System** — covering documents, scanned paper, legal/OPRA records, archives, personal/business inventories, backups, and the **BAM Media Pipeline** nested inside it as one cohesive operational system.
 >
-> - **Start Here (Active `v1.0.0-rc` Specs):** [`docs/AIRFILE/Start-Here.md`](docs/AIRFILE/Start-Here.md)
-> - **Master Architecture, Conflict Audit & LAN/Tailscale Topology:** [`30 Master Architecture`](docs/AIRFILE/bam-records-vault-v1.0.0-rc/30%20Master%20Architecture%2C%20Conflict%20Audit%20and%20Network%20Topology.md)
-> - **PostgreSQL 16/17 DDL (48 tables, 6 schemas, RBAC, GiST, HA lease):** [`22 Identifier Database Design.sql`](docs/AIRFILE/bam-records-vault-v1.0.0-rc/22%20Identifier%20Database%20Design.sql)
-> - **Lightroom Classic & Creative Integration:** [`27 Lightroom Classic Integration`](docs/AIRFILE/bam-records-vault-v1.0.0-rc/27%20Lightroom%20Classic%20and%20Creative%20Software%20Integration.md)
-> - **Paperless-ngx API-First Architecture:** [`29 Paperless-ngx Integration`](docs/AIRFILE/bam-records-vault-v1.0.0-rc/29%20Paperless-ngx%20Integration%20Architecture.md)
-> - **Historical Archive & Retired PR #17 `PP-` Spec:** [`docs/AIRFILE/Historical/Changelog-Index.md`](docs/AIRFILE/Historical/Changelog-Index.md)
->
-> **Key `v1.0.0-rc` Rules Overriding Earlier Sections Below:**
-> 1. **Check Digits:** **ISO 7064 Mod 37,36** (pure `0-9A-Z`, 100% single-char typo catch) across `TT-ID`, `WEBID`, `DOCID`, `ORQ`, `OPR`, `ARC`, `CKO`.
-> 2. **Pipeline Tracking vs Website:** `TT{L}{NNNN}-{VVV}{RRRRRR}-{C}` (19 chars, natural A→Z sort, `TMP` deprecated for new runs); **6-digit `PPID`** (`000001–999999`, `B`/`A` Before/After, `1-hour × 4` slots); **`WEBID` internal-only**; **PR #17 `PP-` retired** to `expired` schema.
-> 3. **Verified Live Code (`media-review/lib/place_ids.py`):** Confirms Type-2 generator includes `#aA#`/`#Aa#` (uppercase `4KP2`, **202,800** uppercase codes across `A#A#`, `#A#A`, `#AA#`) and assigns a 5th same-hour visit to the next unused `00–99` slot.
-> 4. **Records & Media:** API-first Paperless-ngx (`paperless/staging/kevin-drop/` → `svc-records` → REST API, `pdfa_sha256` split, Tika + Gotenberg); preserve real `G_OriginalMedia` Lightroom layout (read-only SMB, auto-XMP off).
-> 5. **Authority & Security:** Neon PostgreSQL master (verify live `SELECT version();`) + `id_service` (`sync.writer_lease` fencing epochs); P0 security hardening (2FA, vaulting, `rokbot` split, `UGREENlink` hardened, `cloud_b_allowed = false` default) **un-deferred**; Backblaze B2 **≥60–90 day object lock**.
->
-> *(The existing v3.0.0 / PR #17 code overview below is retained pending code alignment PRs; where it conflicts with `docs/AIRFILE/Start-Here.md`, the `v1.0.0-rc` specification controls.)*
-
----
-
-# AIRFILE & AIR Media Pipeline (`Redbaron13/air`)
-
-**Operator Release 3.0.0 · Custody-Grade Records Preservation, Automated Drone/Site Media Analysis, and Verified Public Publishing**
-
-AIRFILE and the **AIR (Automated Ingestion & Review)** pipeline form an end-to-end, copy-only ingestion, custody, review, archival, and controlled-publishing platform for **Baron Aerial Media (BAM)**. It is built around one core rule: **original captured bytes are sacred and immutable**. Every downstream transformation—OCR filing, barcode pairing, AI tagging, watermarked WebP rendering, client ZIP delivery, or Cloudflare R2 / Google Cloud Storage publishing—references the original SHA-256 digest without ever mutating or deleting unverified source files.
+> - **Start Here (Active Specs):** [`docs/AIRFILE/Start-Here.md`](docs/AIRFILE/Start-Here.md)
+> - **Ranked Recommendations & Gap Resolutions (1–18):** [`Recommendations-and-Gap-Resolution-v1.0.0.md`](docs/AIRFILE/v1.0.0-rc-review/Recommendations-and-Gap-Resolution-v1.0.0.md)
+> - **Policies & SOPs (SOP-01 to SOP-10) + Software Matrix:** [`Policies-and-Procedures-v1.0.0.md`](docs/AIRFILE/v1.0.0-rc-review/Policies-and-Procedures-v1.0.0.md)
+> - **Database DDL (48 tables, 6 schemas):** [`22 Identifier Database Design.sql`](docs/AIRFILE/bam-records-vault-v1.0.0-rc/22%20Identifier%20Database%20Design.sql)
+> - **Master Topology & Conflicts:** [`30 Master Architecture`](docs/AIRFILE/bam-records-vault-v1.0.0-rc/30%20Master%20Architecture%2C%20Conflict%20Audit%20and%20Network%20Topology.md) · **HP/Proxmox Cutover:** [`31 HP Server Cutover`](docs/AIRFILE/bam-records-vault-v1.0.0-rc/31%20HP%20Server%20Diagnostics%20and%20Proxmox%20Cutover%20Plan.md)
+> - **Historical Archive (Superseded PR #17 / v0.8–v0.9):** [`docs/AIRFILE/Historical/Changelog-Index.md`](docs/AIRFILE/Historical/Changelog-Index.md)
 
 ---
 
 ## Table of Contents
 
-1. [System Architecture & The Four Subsystems](#1-system-architecture--the-four-subsystems)
-2. [How Data Flows End-to-End](#2-how-data-flows-end-to-end)
-3. [Identifier Architecture & `PP-` Pre-Pipeline Permanent System](#3-identifier-architecture--pp--pre-pipeline-permanent-system)
-4. [R2 + PostgreSQL Database Connection & Verification](#4-r2--postgresql-database-connection--verification)
-5. [Google Cloud Platform (GCP) & Storage Integration](#5-google-cloud-platform-gcp--storage-integration)
-6. [Security Model, Hardening & Bring-Live Script](#6-security-model-hardening--bring-live-script)
-7. [Quickstart & Daily Operator Commands](#7-quickstart--daily-operator-commands)
-8. [Current Status: Live vs. Scaffolded vs. Blocked](#8-current-status-live-vs-scaffolded-vs-blocked)
-9. [Verification, Stress Benchmarks & Debugging](#9-verification-stress-benchmarks--debugging)
-10. [Further Reading & Vault Documentation](#10-further-reading--vault-documentation)
+1. [Unified System Philosophy & Architecture](#1-unified-system-philosophy--architecture)
+2. [End-to-End Flowcharts (One System, Multiple Lanes)](#2-end-to-end-flowcharts-one-system-multiple-lanes)
+3. [Cryptographic Foundations & Why They Matter](#3-cryptographic-foundations--why-they-matter)
+4. [Complete Identifier Catalog & Relationships](#4-complete-identifier-catalog--relationships)
+5. [Worked End-to-End Examples](#5-worked-end-to-end-examples)
+6. [Proposed Identifier Adjustments & Unresolved Spec Gaps](#6-proposed-identifier-adjustments--unresolved-spec-gaps)
+7. [Ranked Blockers & Recommendations (Summary)](#7-ranked-blockers--recommendations-summary)
+8. [Core Policies & Procedures (SOP Summary)](#8-core-policies--procedures-sop-summary)
+9. [Unintended Consequences & Third-Party Software Impact](#9-unintended-consequences--third-party-software-impact)
+10. [Repository Layout, Testing & Automation Roadmap](#10-repository-layout-testing--automation-roadmap)
+11. [18 Prioritized Recommended Next Actions](#11-18-prioritized-recommended-next-actions)
+12. [Open Questions Requiring Your Clarification](#12-open-questions-requiring-your-clarification)
 
 ---
 
-## 1. System Architecture & The Four Subsystems
+## 1. Unified System Philosophy & Architecture
 
-The repository unifies four cooperating workspaces under one roof:
-
-| Subsystem | Path | Runtime / Storage | Purpose |
-|---|---|---|---|
-| **AIRFILE Core & OPRA Desk** | `airfile/` | Python 3.11+ · SQLite (`registry.sqlite`, `authority.sqlite`, `opra.sqlite`) · HTTP (`127.0.0.1:8765`, `8776`, `8777`) | Copy-only intake (`current` / `historical` / `cloud-stage`), SHA-256 content-addressed store, `bamid` single-authority ID minting + independent ledger, Code 39 barcode reservation/scanning, Paperless-ngx filing (`V01`-only ASN), isolated Private OPRA boundary, encrypted `restic` / Tier A protection, restore drills, signed client ZIP gateway, and backup-gated deletion (`KevinBaron` break-glass). |
-| **AIR Media Analysis Pipeline** | `pipeline/air/` & `pipeline/adapters/` | Python 3.11+ · SQLite (`Database/tempID.db`) + PostgreSQL (`sync.py`) · R2 / S3 / GCS (`storage.py`, `r2_db.py`) | Walks `input/`, mints `PP-` pre-pipeline permanent IDs & `temp_id`s, deduplicates by SHA-256, extracts FFmpeg video keyframes and EXIF telemetry, runs multi-stage AI (`describe`/`reason`/`validate` via Ollama, Azure, or `skip`), clusters locations (150 m Haversine) + assigns December 11 `location_id` & `shoot_code` (`DDY##`/`YDD##`), generates case studies, renders watermarked WebP derivatives, builds GPS-stripped website manifests, and records verified R2/Postgres publication receipts. |
-| **Myra Media Review Catalog** | `media-review/` | Python 3 stdlib · SQLite WAL + FTS5 (`media_review.db`) | Bot-team shared review catalog. Bots query read-only (`?mode=ro`) and append findings/corrections to `inbox/`. Owner (`--owner-myra`) ingests, approves, mints `PP-` IDs (`mint-ppid`), regroups places/shoots with immutable audit logs, and deterministically exports an Obsidian vault (`vault/`), CSV, Notion sync payload, and `identifier-repository.json`. |
-| **Interactive Review Console** | `server.ts`, `src/`, `public/` | Bun / Node 22 + TypeScript + Express + WebSocket (`127.0.0.1:3000`) | Web UI for reviewing `PENDING_HUMAN` assets from `Database/tempID.db`, managing tag catalogs/EXIF overrides, and inspecting simulated VRAM/pipeline status. Defaults to `127.0.0.1` (use `HOST=0.0.0.0` only inside a secured container boundary). |
-
----
-
-## 2. How Data Flows End-to-End
+The **BAM Media Pipeline** is **not** a separate product bolted beside records management — both share **one** custody model, **one** SHA-256 content-addressed backbone, **one** single-writer ID authority (`id_service` running `bamid` logic), **one** audit hash chain, **one** retention/deletion gate, and **one** 3-2-1-1 backup architecture. Only **namespaces** and **sensitivity boundaries** stay separated so public website URLs never collide with internal records or privileged OPRA files.
 
 ```mermaid
-flowchart TD
-    IN["Raw Sources: Drone SD Cards / Scanners / Cloud / OPRA"] -->|"Closed .ready folder or stage CLI"| AF["AIRFILE Desk (registry.sqlite + objects/)"]
-    IN -->|"Private OS principal & root"| OPRA["Private OPRA Console (:8776, ORQ/OPR)"]
-    AF -->|"Paperless filing (V01-only ASN)"| PL["Paperless-ngx"]
-    AF -->|"Archive & Protect (Tier A + encrypted restic Tier B)"| BK["Verified Backups & 35-Day Restore Drills"]
-    AF -->|"handoff (verified SHA-256 copy)"| AIR_IN["AIR Pipeline input/"]
-    AIR_IN -->|"prep scan (mint PP-ID + temp_id + keyframes)"| J["AIR SQLite Journal (Database/tempID.db)"]
-    J -->|"ai exif + describe/reason/validate"| REV["Human Review (server.ts :3000 & media-review/)"]
-    REV -->|"group location/shots/overlap/model + case + id"| COMP["Compiled ID + Watermarked WebP Derivatives"]
-    COMP -->|"approve-public (rights cleared + alt_text)"| R2DB["R2DatabaseConnection (pipeline/adapters/r2_db.py)"]
-    R2DB -->|"SigV4 PUT + GET SHA-256 Readback"| R2["Cloudflare R2 / S3 / GCS (Public Derivatives Only)"]
-    R2DB -->|"sync_library (26 tables incl. publication_records & identifier_registry)"| PG["PostgreSQL / Neon / Supabase / Cloud SQL"]
+flowchart TB
+    subgraph SRC["1. Intake Sources (Read-Only / Untouched)"]
+        DR["Drone SD Cards & Camera RAW/Video"]
+        SC["Canon DR-C225 Scanner + Kevin PC Drops"]
+        CL["Cloud Inboxes (Dropbox / Google / OneDrive)"]
+        OP["OPRA Productions & Legal Mail"]
+        HD["External Drives / Legacy Archives (.zip/.pst/.iso)"]
+    end
+
+    subgraph CORE["2. Unified Custody & Identity Plane (One System)"]
+        ST["Atomic Sealed Staging (KEY.partial -> KEY.ready)"]
+        HASH["SHA-256 Fixity & Exact-Dup Gate (D1 / S2 / O1)"]
+        IDS["id_service (bamid logic, ISO 7064 Mod 37,36)<br/>Hetzner Primary -> HP VM 102 Standby #1 -> bamnas #2"]
+        PG_ID[("Neon Postgres: bam-registry<br/>48 tables / 6 schemas<br/>ids · priv · opra · biz · expired · sync")]
+        PG_AN[("Neon Postgres: bam_pipeline<br/>26 tables (media analysis & R2 receipts)")]
+        AUD["Immutable SHA-256 Audit Hash Chain<br/>(ids.audit_log + events)"]
+    end
+
+    subgraph LANES["3. Specialized Processing Lanes"]
+        MED["BAM Media Lane (S0-S10)<br/>TT-ID · sidecars · LR Classic · WebODM · Ollama"]
+        REC["Records & Paper Lane (D0-D7)<br/>DOCID · ASN V01-only · Paperless API + Tika/Gotenberg"]
+        OPRA["Isolated OPRA Lane (O0-O5)<br/>ORQ / OPR (N2) · 7-day clock · svc-rose audited"]
+        ARC["Archives Lane (90-day gate)<br/>ARC-YYYY-NNNNN-C · Unopened containers"]
+        BIZ["NAS-Wide Inventory Lane<br/>biz.item (K_Personal, audio, non-doc files)"]
+    end
+
+    subgraph OUT["4. Storage, Delivery & Disaster Recovery"]
+        NAS["bamnas (Vol 2 RAID 1 btrfs)<br/>G_OriginalMedia (RO) · M_Medialibrary · A_Archives · R_OPRA"]
+        CDN["Cloudflare R2 + CDN<br/>Public PPID only (_1920w/_1080p/_thumb/_proof)"]
+        CLI["Signed Client Delivery<br/>CLIENT5-... (30-day link, NO WEBID)"]
+        BK["Backups: B1 C_CopyBackups · B2 Paperless Export<br/>B3 5TB Cold (Tiers 1-4) · B4 Backblaze B2 (>=60-90d lock)"]
+    end
+
+    DR & SC & CL & OP & HD --> ST --> HASH --> IDS
+    IDS <-->|"sync.writer_lease (fencing_epoch)"| PG_ID
+    IDS --> AUD
+    HASH --> MED & REC & OPRA & ARC & BIZ
+    MED <--> PG_AN
+    MED --> NAS & CDN & CLI
+    REC & OPRA & ARC & BIZ --> NAS
+    NAS & PG_ID & PG_AN --> BK
 ```
 
-### Key Architectural Invariants
-- **Private Originals Never Leave Private Storage:** Only approved, watermarked derivatives under `bam/web/stills/<compiled_id>/<tier>.webp` are eligible for public R2/S3/GCS upload. Any key outside `bam/web/stills/` or containing `..` is rejected before network I/O.
-- **EXIF Telemetry vs. AI Separation:** `pipeline/adapters` and `pipeline/air/backends.py` strip GPS coordinates, timestamps, altitude, gimbal pitch, and camera serials from any AI model response (`_TELEMETRY_KEYS`). Vision models cannot overwrite measured EXIF facts.
-- **Public Privacy Gate (`naming.py` & `manifest.py`):** Public website manifests and titles forbid GPS coordinates, private street addresses, house numbers, MAC addresses, device serials, and unapproved client endorsements while permitting explicit place/brand labels (`role="place"`).
-- **Deletion Gate & Break-Glass (`airfile/deletion.py`):** Normal callers and bots may only retire files when every manifest member has a matching backup SHA-256 and verified offsite restore readback (`offsite: true`). Only `KevinBaron` in an interactive non-bot terminal session can invoke break-glass by confirming three sequential warnings plus `BREAK-GLASS <manifest_sha256>`, appending an immutable row to `deletion_audit`.
+### Physical & Network Topology (Target `v1.0.0-rc`)
 
----
-
-## 3. Identifier Architecture & `PP-` Pre-Pipeline Permanent System
-
-Every identifier generated across AIR and AIRFILE serves a distinct lifecycle stage and **must never be conflated**:
-
-| Identifier | Pattern / Example | When Minted | Purpose |
-|---|---|---|---|
-| **`pp_id` (Pre-Pipeline Permanent)** | `PP-EASTORAN-K4P2-NG636-PHO0001-A9F3C1` | At `prep scan` or `media-review mint-ppid` | **Hard-encoded with `PP` at the front** (`pipeline/air/pp_ids.py`, `media-review/lib/catalog.py`). Permanent pre-pipeline identity tying source bytes, `temp_id`, and downstream IDs together in `identifier_registry`. |
-| **`temp_id`** | `PA1B2_11D26090000-AA001` | `pipeline.air prep scan` | Local library working handle encoding kind (`P`/`M`/`D`/`X`), 4-char unique token, timestamp, subfolder code, and sequence. |
-| **`location_id` (cluster) / `place_code`** | `L7K9A2B` / `K4p2` or `4Kp2` | `group location` / `place_assign.py` | Cluster key (`L` + 6 chars) used in compiled filenames; `place_code` is the random 4-char mixed-case public location ID (Type 1 letter-first or Type 2 digit-first). |
-| **`shoot_code`** | `NG636` (even yr) / `7NG36` (odd yr) | `place_assign.py` / `media-review` | Capture-day chronological code (`DDY##` in even years, `YDD##` in odd years; `NG` = Dec 11, hour slot = `hour * 4`). Sorts chronologically within each year even for out-of-order ingestion. |
-| **`compiled_id`** | `11D26-001L7KPHOA01-A1B2` | `pipeline.air id` | Final grouped asset identifier for website manifests and derivative output folders. |
-| **`copy_id`** | `2D4-A1B2-I10` | `pipeline.air derive` | Width-tier (`2D4`=2560, `1T6`=1600, `6M7`=800, `3M2`=320) public derivative ID. |
-| **AIRFILE Authority IDs** | `DOC-0000001-H`, `WEB-...`, `ARC-2026-...`, `ORQ-...`, `OPR-...`, `CKO-...`, `TMP-...` | `airfile/bamid.py` / `media_ids.py` | Check-lettered permanent registry IDs issued atomically with independent ledger persistence (`issuance_log.py`). |
-
-### Central Identifier Repository
-All generated identifiers (`pp_id`, `temp_id`, `keyframe_id`, `location_id`, `place_code`, `shoot_code`, `compiled_id`, `copy_id`, and AIRFILE `DOC`/`TMP`/`WEB`/`ARC`/`ORQ`/`OPR`/`CKO`) are persisted in SQLite (`identifier_registry`), synced to PostgreSQL (`sync.py`), and deterministically exported to:
-- `library/exports/identifier-repository.json` (AIR pipeline — inspect via `./airfile-run media ids list` or `ids export`)
-- `media-review/exports/identifier-repository.json` (Myra catalog — generated by `mint-ppid`)
-- `<AIRFILE_STATE>/identifier-repository.json` (AIRFILE store — via `repository.export_identifiers(root)`)
-- Optional global mirror path via `AIR_IDENTIFIER_REPO_PATH=/path/to/repo.json`.
-
----
-
-## 4. R2 + PostgreSQL Database Connection & Verification
-
-Cloudflare **R2 is object storage, not a relational database**. `pipeline/adapters/r2_db.py` (`R2DatabaseConnection`) couples the two layers so bytes and metadata never drift:
-
-1. **Database Layer (`pipeline/adapters/database.py`):**
-   - Selects `sqlite` (default local journal), `postgres` (`DATABASE_URL`), `supabase` (`SUPABASE_DB_URL`), `neon` (`NEON_DATABASE_URL`), or `cloudsql` (`CLOUDSQL_DATABASE_URL`) using standard `psycopg` (`postgresql://...`)—zero vendor SDK lock-in.
-   - `ensure_postgres_schema(url)` applies all **26 tables** in `pipeline/sql/init_schema.sql`, including `assets`, `asset_copies`, `public_copy_approvals`, `place_shoots`, `place_audit`, `publication_records`, and `identifier_registry`.
-2. **Object Storage Layer (`pipeline/adapters/storage.py`):**
-   - Supports `filesystem`, `s3` (AWS S3 or Cloudflare **R2** via `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`), and `gcs` (`GCS_BUCKET` + `GCS_BEARER_TOKEN` / `CLOUDSDK_AUTH_ACCESS_TOKEN`).
-   - Includes **`PurePythonS3Client`**: a zero-dependency AWS SigV4 HTTPS client (`PUT`, `GET`, `HEAD`, `ListObjectsV2`) used automatically whenever `boto3` is not installed, while using `boto3` (`signature_version="s3v4"`) if installed.
-3. **End-to-End Publication & Readback (`R2DatabaseConnection.publish_approved` & `verify_publications`):**
-   - Queries only `asset_copies` joined with `public_copy_approvals` and `assets` where `approval_state IN ('APPROVED','AUTO_ACCEPTED')`, `rights_status='cleared'`, and `alt_text != ''`.
-   - Re-hashes the local staged WebP file, uploads to R2/S3/GCS, reads back the remote bytes, verifies `remote_sha256 == local_sha256`, writes an auditable receipt into `publication_records` (with `provider`, `bucket`, `endpoint`, `etag`, `manifest_hash`, `reviewer`, `verified_at`, `release_revision`), and syncs all 26 tables to PostgreSQL (`sync_to_database`).
-
-```sh
-# Inspect SQLite + Postgres + R2/GCS readiness
-./airfile-run media --library ./library r2-status --probe
-
-# Approve a derivative and publish + verify + sync to Postgres
-./airfile-run media --library ./library approve-public COPY_ID SHA256 --reason "Cleared site photo"
-./airfile-run media --library ./library publish
-./airfile-run media --library ./library r2-verify
+```mermaid
+flowchart LR
+    MAC["Mac / PC Workstations<br/>(SQLite cache + outbox + LR Classic)"] -->|"Tailscale HTTPS"| HZ["Hetzner Server<br/>Public Website + id_service PRIMARY"]
+    MAC -->|"SMB RO (G_OriginalMedia) / Staging Drop"| NAS["bamnas (UGREEN UGOS, 2x16 TB RAID 1)<br/>Durable Storage + id_service STANDBY #2"]
+    MAC -->|"Tailscale / LAN"| HP["HPE OAISYS1 (Proxmox VE — pending cutover)<br/>VM 101 Paperless · VM 102 bam-pipeline/id_service #1<br/>VM 103 Ollama (Air-gapped AI) · VM 104 WebODM"]
+    HZ & HP & NAS -->|"TLS + Role RBAC"| NEON[("Neon PostgreSQL<br/>bam-registry (48) & bam_pipeline (26)")]
+    NAS -->|"Encrypted restic (>=60-90d lock)"| B2["Backblaze B2 (Disaster B)"]
+    NAS -->|"Weekly Priorities 1-4"| COLD["5 TB Interim Cold Drive B3"]
+    HZ -->|"SigV4 Public Derivatives Only"| R2["Cloudflare R2 + CDN"]
 ```
 
----
-
-## 5. Google Cloud Platform (GCP) & Storage Integration
-
-AIR and AIRFILE integrate with GCP via standard interfaces without bundling cloud credentials in container images:
-
-| GCP Service | Integration Point in Repo | How to Wire It |
-|---|---|---|
-| **Google Cloud Storage (GCS)** | `pipeline/adapters/storage.py` (`GCSStorage`, `GCSHttpTransport`) | Set `AIR_STORAGE_PROVIDER=gcs`, `GCS_BUCKET=<bucket>`, and supply an OAuth bearer token via `GCS_BEARER_TOKEN` or `CLOUDSDK_AUTH_ACCESS_TOKEN` / `CLOUDSDK_AUTH_ACCESS_TOKEN_FILE` (or attach a service account in Cloud Run/GCE). Supports `put_bytes`, `get_bytes`, `head_object`, `list_keys`, and `R2DatabaseConnection` SHA-256 readback verification. |
-| **Cloud SQL for PostgreSQL** | `pipeline/adapters/database.py` (`AIR_DATABASE_PROVIDER=cloudsql`) | Set `CLOUDSQL_DATABASE_URL="postgresql://USER:PASSWORD@/DATABASE?host=/cloudsql/PROJECT:REGION:INSTANCE"` (with Cloud Run Cloud SQL Auth Proxy mount) or use Cloud SQL Auth Proxy locally on `127.0.0.1:5432`. Run `sync` or `r2-status` to apply `pipeline/sql/init_schema.sql`. |
-| **Cloud Run (Review Console)** | `deploy/Dockerfile.review` | Build Node 22 image listening on `$PORT` (`8080`). Inject `AIR_DATABASE_PROVIDER=cloudsql`, `CLOUDSQL_DATABASE_URL`, and secrets via **Secret Manager**; protect with Cloud Run IAM / IAP (never expose unauthenticated `server.ts` publicly). |
-| **Cloud Run Jobs / Workers** | `deploy/Dockerfile` | Python 3.12 + FFmpeg container (`AIRFILE_MODE=pilot`, `AIRFILE_BIND_HOST=0.0.0.0`). Override `CMD` to run `python3 -m pipeline.air ...` or `airfile/airfile.py`. |
-
-**Important R1 Prerequisite Note:** Local GCP CLI (`gcloud`) installation and ADC setup require explicit human authorization (`CLOUDSDK_AUTH_ACCESS_TOKEN` or `GOOGLE_APPLICATION_CREDENTIALS` via connected account or Service Account impersonation—never static downloaded JSON keys for local dev). Google Drive sync (`_cloud/google/<account>/{inbox,outbox}/`) remains a NAS-level directory boundary, separate from GCP IAM.
+> **Reconciling the legacy "NAS-only `bamid`" rule:** Workstations **still never open SQLite over SMB** and never mint un-leased IDs directly. What moved is the *single-writer boundary*: from one SQLite file on `bamnas` to one active `id_service` writer holding `sync.writer_lease` (`fencing_epoch`) against Neon Postgres over TLS.
 
 ---
 
-## 6. Security Model, Hardening & Bring-Live Script
+## 2. End-to-End Flowcharts (One System, Multiple Lanes)
 
-Run the included two-phase hardening and verification script before starting any local or staging services:
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Op as Operator / Scanner / LR
+    participant Stg as Staging (.partial -> .ready)
+    participant Svc as svc-records / svc-ingest
+    participant ID as id_service (bamid)
+    participant DB as Neon Postgres (ids/opra)
+    participant PL as Paperless / R2 / Storage
 
-```sh
-# Phase 1 only: tighten permissions (0600/0700), verify Git secret hygiene,
-# check loopback binding, production gates, and release manifest checksums
-bash tools/secure_and_bring_live.sh --secure-only
-
-# Phase 1 + Phase 2: also run all 134 unit/integration tests, TypeScript build,
-# R2/DB status check, and GCP readiness probe
-bash tools/secure_and_bring_live.sh --bring-live
-```
-
-Key security controls enforced:
-- `server.ts` defaults to `HOST = process.env.HOST || "127.0.0.1"` (no accidental `0.0.0.0` exposure on developer machines).
-- `airfile/airfile.py` and `airfile/opra_console.py` enforce `Host` header allowlists, session tokens (`X-Airfile-Session`), Basic Auth (`AIRFILE_OPERATOR_SECRET` / `AIRFILE_OPRA_SECRET`), and separate `AIRFILE_RESTORE_SECRET`.
-- `AIRFILE_MODE` stays `pilot` until `cutover_inventory`, pinned `AIRFILE_BAMID_ID` + `AIRFILE_BAMID_COMMAND`, independent ledger, and distinct operator/restore secrets are verified.
-
----
-
-## 7. Quickstart & Daily Operator Commands
-
-### Prerequisites
-- macOS, Linux, or Debian in WSL2 (SQLite must live on the Linux filesystem, not Windows `/mnt/c`)
-- Python 3.11+ (project venv at `~/.venvs/airfile` with `Pillow`, `psycopg`, `pypdfium2`, `zxing-cpp`, `python-docx`, `python-pptx`, `openpyxl`)
-- `ffmpeg` / `ffprobe`, Poppler (`pdftoppm`, `pdfinfo`), `restic`, `git`, and Bun (`1.4+`) / Node 22
-
-### Common Entry Points
-
-```sh
-# 1. Disposable populated AIRFILE demo desk
-./airfile-run demo --open
-
-# 2. Persistent AIRFILE general desk (http://127.0.0.1:8765)
-export AIRFILE_STATE=/srv/airfile/general
-./airfile-run desk --state "$AIRFILE_STATE" serve --open
-
-# 3. Private OPRA console (separate OS account & root, http://127.0.0.1:8776)
-./airfile-run private --root /srv/airfile/opra serve
-
-# 4. AIR Media Pipeline end-to-end on a library
-./airfile-run media --library ./library prep init
-./airfile-run media --library ./library prep scan
-./airfile-run media --library ./library ai exif
-./airfile-run media --library ./library group location
-./airfile-run media --library ./library id
-./airfile-run media --library ./library derive
-./airfile-run media --library ./library manifest
-./airfile-run media --library ./library ids export
-
-# 5. Myra Media Review Catalog
-python3 media-review/bin/media-review init --owner-myra
-python3 media-review/bin/media-review ingest-inbox --owner-myra --auto-approve-new
-python3 media-review/bin/media-review mint-ppid --owner-myra
-python3 media-review/bin/media-review export-all --owner-myra
-
-# 6. Interactive Review Console (http://127.0.0.1:3000)
-bun install --frozen-lockfile && bun run dev
-
-# 7. Local Postgres 16 + Redis 7 via Docker Compose
-docker compose up -d
+    Op->>Stg: Copy bytes (source untouched) + seal manifest.json
+    Stg-->>Svc: Detect .ready folder (ignore .partial)
+    Svc->>Svc: D0/S0 IntakeTag (UUIDv7) + D1/S2 SHA-256 hash
+    alt 0-byte or corrupt payload
+        Svc->>DB: Quarantine + open review_queue (no ID minted)
+    else Exact SHA-256 already exists (TT / DOCID)
+        Svc->>DB: Record arrival receipt + location (NO new ID)
+    else Unique bytes (or new OPR production under N2)
+        Svc->>ID: Request ID (request_id idempotency key)
+        ID->>DB: Verify writer_lease + mint_locked=false + allocate
+        DB-->>ID: Committed ID + audit_log hash-chain append
+        ID-->>Svc: Return ISO 7064-checked ID
+        Svc->>PL: API upload (V01 ASN only; V02+ parent_asn) OR R2 PPID PUT
+        PL-->>Svc: Echo checksum + pdfa_sha256 / ETag
+        Svc->>DB: Verify SHA-256 readback + close receipt
+    end
 ```
 
 ---
 
-## 8. Current Status: Live vs. Scaffolded vs. Blocked
+## 3. Cryptographic Foundations & Why They Matter
 
-| Component | Status | Notes |
-|---|---|---|
-| AIRFILE Core, `bamid` + Ledger, Barcode Scan, Private OPRA, Tier A + `restic` Tier B, Deletion Gate | **LIVE (Local Pilot)** | Verified across 44 `airfile` tests and 5,204-file stress benchmarks. |
-| AIR Offline Prep, EXIF, `PP-` IDs, `location_id`/`shoot_code`, Watermarked WebP, Manifest | **LIVE (Local)** | Verified across 49 `pipeline/tests` and 240-asset extended pipeline stress test. |
-| `R2DatabaseConnection` (R2 SigV4 + PostgreSQL 26-table sync + `publication_records`) | **LIVE (Verified against local Postgres 16 & HTTP SigV4 R2)** | Ready for live Cloudflare R2 / Neon / Cloud SQL once credentials are supplied in `.env`. |
-| `GCSStorage` (`GCSHttpTransport`) | **READY (Needs `GCS_BUCKET` + Token/ADC)** | Built-in REST transport implemented; awaiting live GCP credentials (R1). |
-| `media-review` Catalog + `mint-ppid` + Vault Export | **LIVE (Local)** | Verified across 41 tests and 1,000-item concurrent FTS5 stress test. |
-| `server.ts` Bun Review Console | **PARTIAL / HYBRID** | Reads `PENDING_HUMAN` and tags from `Database/tempID.db`, but overview/VRAM/Postgres health panels still read an in-memory demo store (`src/store.ts`) and lack user auth middleware. |
-| Live Vision AI (`OLLAMA_URL` / Azure), Unattended Auto-Merge, Production Cutover | **HELD / BLOCKED** | Vision defaults to `skip` without Ollama/Azure; auto-merge held pending labeled burst precision/recall calibration; production cutover held pending Gate 1 inventory & physical scanner/drone/NAS site trials. |
+Every identifier and integrity control in AIR solves a **specific real-world failure mode** (silent bit-rot, human typos, accidental collisions, split-brain writes, or tampering).
+
+### 3.1 Cryptographic Primitive Map
+
+| Primitive | Where Used | Security / Reliability Property | Why It Fits Your Workflow |
+| :--- | :--- | :--- | :--- |
+| **SHA-256 (256-bit digest)** | `content_id`, `manifest.sha256`, `pdfa_sha256`, `plan_id`, `audit_log` | Collision-resistant content fingerprint ($2^{128}$ birthday bound); 1-bit flip changes ~50% of output bits | Deduplicates exact files across SD cards/drives/clouds, proves bit-rot didn't occur, and binds Paperless OCR PDF/A separately from original scans. |
+| **ISO 7064 Mod 37,36** | Trailing `-C` on `TT-ID`, `WEBID`, `DOCID`, `ORQ`, `OPR`, `ARC`, `CKO` | **100%** detection of single-char substitutions and adjacent transpositions over `0–9A–Z` | Catches manual typing/OCR misreads on paper labels, emails, and support tickets *before* hitting the database. Replaces weaker CRC-32 mod 26. |
+| **CSPRNG + Crockford Base32** | `WEBID` (`8` chars), `CKO` (`8`), `TT-ID` random tail (`6`), `CLIENT5` (`5`), `DELIV4` (`4`) | Unpredictable IDs; excludes lookalikes **`I`, `L`, `O`, `U`** (no `1/I/L`, `0/O` confusion) | Prevents enumerating client deliveries or guessing private IDs, while staying readable over phone/email. |
+| **RFC 9562 UUIDv7** | `IntakeTag`, `run_id`, `request_id`, internal PKs | 48-bit millisecond timestamp + 74 random bits; **globally unique offline** + B-tree-friendly sort | Any laptop/scanner can stamp arrivals offline with zero server coordination and near-zero index fragmentation. |
+| **SHA-256 Hash Chain** | `ids.audit_log` (`prev_hash` → `row_hash`) + advisory lock | Tamper-evident append-only ledger; altering any historical row breaks every subsequent hash | Gives forensic proof for legal/OPRA/retention audits without requiring blockchain infrastructure. |
+| **Monotonic `fencing_epoch`** | `sync.writer_lease` | Strictly increasing integer per leader failover; stale leaders refused atomically | Prevents **split-brain** double-minting if Hetzner and HP VM 102 briefly lose network contact. |
+
+### 3.2 How ISO 7064 Mod 37,36 Check Digits Work (Worked Example: `DOC-0000001-A`)
+
+```mermaid
+flowchart LR
+    A["Input: DOC-0000001"] --> B["Strip '-' & Uppercase<br/>'DOC0000001'"]
+    B --> C["Init p = 36<br/>Alpha: 0-9=0..9, A-Z=10..35"]
+    C --> D["For each char v:<br/>t = p + v; if t>36: t-=36<br/>p = (t * 2) mod 37"]
+    D --> E["Check = (37 - p) mod 36<br/>Map to 0-9A-Z -> 'A'"]
+    E --> F["Output: DOC-0000001-A<br/>(100% single-char typo catch)"]
+```
+
+### 3.3 Hash-Chained Tamper-Evident Audit Log
+
+```mermaid
+flowchart LR
+    G["Genesis<br/>0000...0000"] --> R1["Row 1: mint DOC-0000001-A<br/>prev=0000... · hash=H1"]
+    R1 --> R2["Row 2: bind ASN0000001<br/>prev=H1 · hash=H2"]
+    R2 --> R3["Row 3: approve V02 SIGNED<br/>prev=H2 · hash=H3"]
+    R3 --> R4["Row 4: archive ARC-2026-00001-Z<br/>prev=H3 · hash=H4"]
+    style R2 stroke:#d97706,stroke-width:2px
+```
+If anyone modifies Row 2 (even bypassing triggers as DB superuser), `SHA-256(H1 | Row2') ≠ H2`, immediately breaking Row 2, Row 3, and Row 4 on `V1` verification.
+
+### 3.4 Address Space & Capacity Comparison (Visual Chart)
+
+```xychart-beta
+    title "Identifier Namespace Capacities (Log10 Scale)"
+    x-axis ["ORQ/yr", "ARC/yr", "TT (4-dig)", "Loc (alt)", "Loc (+#AA#)", "PPID/OPR", "DELIV4 (C32)", "DOC/ASN"]
+    y-axis "log10(capacity)" 3 --> 7.5
+    bar [4.0, 5.0, 5.41, 5.13, 5.31, 6.0, 6.02, 7.0]
+```
+
+*(Note: `WEBID` and `CKO` use 8 Crockford Base32 chars = **$32^8 \approx 1.1 \times 10^{12}$** combinations; `SHA-256` = **$2^{256} \approx 1.16 \times 10^{77}$**!)*
+
+### 3.5 `sync.writer_lease` Fencing Epoch (Split-Brain Prevention)
+
+```mermaid
+sequenceDiagram
+    participant H as Hetzner (Old Primary)
+    participant DB as Neon sync.writer_lease
+    participant HP as HP Proxmox VM 102 (Standby #1)
+
+    H->>DB: Acquire lease -> epoch=1, TTL=30s
+    Note over H: Network blip freezes H past t=30s
+    HP->>DB: Lease expired -> Acquire -> epoch=2
+    HP->>DB: Mint with epoch=2 -> ALLOWED
+    H->>DB: Delayed write with stale epoch=1 -> REJECTED!
+```
 
 ---
 
-## 9. Verification, Stress Benchmarks & Debugging
+## 4. Complete Identifier Catalog & Relationships
 
-### Run All Verification Suites
-```sh
-python3 -m unittest discover -s pipeline/tests -v        # 49 tests
-python3 -m unittest discover -s media-review/tests -v    # 41 tests
-(cd airfile && python3 -m unittest discover -v)          # 44 tests
-bun run build                                            # TypeScript check
-./airfile-run doctor --online                            # Release manifest & dependency check
+```mermaid
+erDiagram
+    CONTENT ||--o{ INTAKE : "arrives as (UUIDv7)"
+    CONTENT ||--o{ SIDECAR : "has (.xmp/.srt/.lrf/.cube)"
+    CONTENT ||--o{ IDENTIFIER : "fingerprints"
+    IDENTIFIER ||--o| TT_ITEM : "tracks (pre-master)"
+    TT_ITEM }o--o| TT_ITEM : "branches (parent_tt_uid)"
+    IDENTIFIER ||--o| WEBID : "promotes to (internal-only)"
+    WEBID ||--o{ IVID : "extracts keyframes"
+    IDENTIFIER ||--o| WEBSITE_PPID : "publishes as (public)"
+    WEBID ||--o{ CLIENT_DELIVERY : "delivers as (CLIENT5)"
+    IDENTIFIER ||--o| DOCUMENT : "files as (DOCID)"
+    ASN_RESERVATION ||--|| DOCUMENT : "binds V01 only"
+    DOCUMENT ||--o{ DOCUMENT_VERSION : "versions (.V01..V99)"
+    OPRA_REQUEST ||--o{ OPRA_PRODUCTION : "receives (1 OPR/prod)"
+    ARCHIVE ||--o{ ARCHIVE_MEMBER : "seals (90d+ done)"
+    IDENTIFIER ||--o{ ALIAS : "crosswalks legacy/retired"
+    IDENTIFIER ||--o{ LINK : "append-only graph"
 ```
 
-### Run Extended Stress Tests
-```sh
-# 1. Full AIRFILE physical workload (e.g. 5,204 files + 256 MiB binary + backup/restore drills)
-TMPDIR=/path/to/scratch python3 airfile/stress_system.py --count 5200 --mib 256 --skip-browser \
-  --document airfile/samples/Contract.pdf --image /path/to/sample.jpg
-
-# 2. AIR Pipeline + PP-IDs + R2 SigV4 + media-review 1,000-item stress suite
-python3 tools/stress_pipeline_extended.py --assets 240 --duplicates 60 --mr-items 1000
-```
-
-### Quick Debugging Checklist
-- **`doctor` reports `PIL: false` or `pdftoppm: false`:** Ensure you invoke via `./airfile-run` (which auto-selects `~/.venvs/airfile/bin/python` and prepends `~/.local/bin`) or activate `~/.venvs/airfile`.
-- **`group location` assigns `0` locations:** Source images lack GPS EXIF (`latitude`/`longitude` are `NULL`). Check `ai exif` output or use `media-review` for manual place/shoot assignment.
-- **`publish` returns `skipped`:** Either `AIR_STORAGE_PROVIDER=filesystem`, or `R2_ENDPOINT` / `R2_BUCKET` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` are unset, or copies haven't been approved via `approve-public` with `rights_status='cleared'` and `alt_text`.
-- **SQLite `database is locked` or slow `ai` stage:** Ensure databases live on a native Linux filesystem (not `/mnt/c` DrvFs), and batch large runs rather than running concurrent writers against `tempID.db`.
+| Identifier | Format | Verified Example | Check / Cap | Scope & Utility |
+| :--- | :--- | :--- | :--- | :--- |
+| **`IntakeTag`** | UUIDv7 | `01a23808-f1c0-73c1-9e47-b2d05f86a1e4` | Offline-safe | Names one arrival of one file; 2 arrivals = 2 tags, 1 hash. |
+| **`content_id`** | 64 hex | SHA-256 of bytes | $2^{256}$ | Idempotency key; prevents duplicate storage & verifies fixity. |
+| **`TT-ID`** | `TT{L}{NNNN}-{VVV}{RRRRRR}-{C}` | `TTA0001-H4C7E3S3E-Q` | Mod 37,36 · `259,999` *(see §6)* | Sole pre-master media tracking ID (replaces deprecated `TMP`). Staged `D###`/`V###` live in DB column. |
+| **`PPID`** *(merged)* | `PP-{PROJ}-{LOC}-{SHOOT}-{ROLE}{SEQ}[-F\|-C][_{REN}]` | `PP-EOHL-K4P2-NG636-V000001` | 6-digit `999,999` | Public website key & R2 CDN handle (`B`/`A` Before/After, `1-hr × 4` slots, `_1920w`/`_1080p`/`_thumb`/`_proof`). |
+| **`location_id`** | 4-char uppercase | `K4P2`, `4KP2`, `4K2P` | `202,800` w/ `#AA#` | Stable opaque place code (no street address leaked publicly). |
+| **`shoot_id`** | `DDY##` (even) / `YDD##` (odd) | `NG636`, `7NG36` | `00–95` (1-hr × 4) | Confirmed 0-indexed `A–Z` base-26 (`AA`=Jan 1, `NG`=Dec 11, `OA`=365, `OB`=366) — **NO `mtime` fallback**. |
+| **`WEBID`** | `W-XXXXXXXX-C` | `W-7KQ2M9XD-T` | Mod 37,36 · $32^8$ | **Internal-only** finished master ID. Never shown publicly or to clients. |
+| **`IVID`** | `<WEBID>_IV<NN>` | `W-7KQ2M9XD-T_IV00` | Parent checked | Video interval frame (`00` poster; default set `00,03,04,07,09,20,25,29`). |
+| **`CLIENT5`** | `{CLIENT5}-[{JOB}-]{DELIV4}[-S{NN}]_{SEQ}.{ext}` | `HARB9-LIST-AB12_00001.jpg` | 5-digit `99,999` | External client delivery filename (30-day default link, zero `WEBID`). |
+| **`CKO`** | `CKO-XXXXXXXX-C` | `CKO-3VJ8T4RP-M` | Mod 37,36 · $32^8$ | Active edit check-out token (stale alert at 30 days). |
+| **`DOCID`** | `DOC-NNNNNNN-C` | `DOC-0000001-A` | Mod 37,36 · `9,999,999` | Document family ID; 7 digits = Paperless **ASN** (`ASN0000001` on V01). |
+| **`DOC` version** | `<DOCID>.V<NN>-<STATUS>` | `DOC-0000042-P.V03-SIGNED` | `V01..V99` | Tracks `sha256` (original) + `pdfa_sha256` (OCR PDF/A); max 1 `is_final`. |
+| **`ORQ`** | `ORQ-YY-NNNN-C` | `ORQ-26-0001-J` | Mod 37,36 · `9,999/yr` | Isolated OPRA request (`opra.*` schema, 7-business-day clock). |
+| **`OPR`** | `OPR-YY-NNNNNN-C` | `OPR-26-000001-4` | Mod 37,36 · `999,999/yr` | One per received OPRA production (Dec 11 Option B / N2). |
+| **`ARC`** | `ARC-YYYY-NNNNN-C` | `ARC-2026-00001-Z` | Mod 37,36 · `99,999/yr` | Sealed archive package (90d+ post-done) or unopened legacy container. |
+| **`BIZ`** *(proposed)* | `BIZ-{CAT3}-{NNNNNNN}-{C}` | `BIZ-MED-0000042-K` | Proposed | NAS-wide non-media inventory (`K_Personal`, audio, installers) — *see §6*. |
+| *Retired* | `TMP-...`, PR #17 `PP-DOC-...`, `REC-...` | *(do not mint)* | Read-only `expired` | Kept strictly for legacy crosswalks; never emitted for new items (`repository.py` fixed in this PR). |
 
 ---
 
-## 10. Further Reading & Vault Documentation
+## 5. Worked End-to-End Examples
 
-- **Obsidian Vault:** [`docs/AIRFILE/Start-Here.md`](docs/AIRFILE/Start-Here.md)
-- **Operator Procedures:** [`docs/AIRFILE/Procedures.md`](docs/AIRFILE/Procedures.md)
-- **Policies & Recovery:** [`docs/AIRFILE/Recovery.md`](docs/AIRFILE/Recovery.md)
-- **Acceptance Register:** [`docs/AIRFILE/Acceptance.md`](docs/AIRFILE/Acceptance.md)
-- **Stress Report:** [`docs/AIRFILE/Stress-Report.md`](docs/AIRFILE/Stress-Report.md)
-- **Locked Decisions (Dec 11, 2026):** [`docs/DECISIONS-2026-12-11.md`](docs/DECISIONS-2026-12-11.md)
-- **Provider Configuration:** [`docs/PROVIDERS.md`](docs/PROVIDERS.md)
-- **Pipeline Reference:** [`pipeline/README.md`](pipeline/README.md) · **AIRFILE Setup:** [`airfile/README.md`](airfile/README.md) · **Media Review:** [`media-review/README.md`](media-review/README.md)
+### Example A — Drone Listing Shoot (`S0 → S10`)
+1. Copy `DJI_0001.DNG` + `DJI_0001.DNG.xmp` + `DJI_0002.MP4` + `DJI_0002.SRT` from SD card into `01-inbox/current/sd-01/run-01.partial/` → seal → rename `.ready/`.
+2. **`S2`:** `IntakeTag` (UUIDv7) + SHA-256 `content_id`. `.xmp`/`.srt` link into `ids.sidecar` (no `TT-ID` consumed; GPS parsed from `.SRT`).
+3. **`S3–S6`:** Mint `TTA0001-H4C7E3S3E-Q` → review via Lightroom Pick (`P`) + Green (`8`) → copy original untouched to `G_OriginalMedia/2026/26-12/26-12-11/`.
+4. **Edit & Export:** Lightroom Virtual Copy exported with Publish Service `manifest.json` (`parent_tt_id = TTA0001-...`, `gps_stripped = true`) → auto-confirms **`V001`** in `ids.tt_item` (DAG lineage!).
+5. **`S8–S9`:** Internal master gets `WEBID` `W-7KQ2M9XD-T` (plus `IVID` `_IV00` poster). Public R2 derivative publishes as **`PP-EOHL-K4P2-NG636-P000001_1920w.webp`** (NO `WEBID`, NO GPS). Client ZIP ships **`HARB9-LIST-AB12_00001.jpg`** (30-day link).
+6. **`S10` (90 days after job done):** Sealed into **`ARC-2026-00001-Z`** + nightly Backblaze B2 (`≥60–90d` lock).
+
+### Example B — Physical Paper Contract (`D0 → D6`, V01 → V02 Rescan)
+1. Print Code-39 label **`ASN0000001`** from `record_asn` (`reserved`). Stick on page 1.
+2. Scan via Canon DR-C225 → `paperless/staging/scanner-01/` → `svc-records` hashes (`orig_sha256`), reads `ASN0000001`, binds `DOC-0000001-A` (`V01-RECEIVED`), uploads to Paperless REST API **with** `archive_serial_number=1` → webhook returns `paperless_id` + OCR `pdfa_sha256`.
+3. Signed contract arrives & gets scanned with the same `ASN0000001`: `svc-records` sees `asn=1` is already **`bound`**, mints **`.V02-SIGNED`**, and uploads **without** `archive_serial_number` (writes `parent_asn=1` & `doc_id=DOC-0000001-A` in Custom Fields) — **avoiding Paperless's hard `UNIQUE` crash**!
+
+### Example C — OPRA Production (`O0 → O5`, N2 Multi-Production)
+1. File request → mint **`ORQ-26-0001-J`** in isolated `opra.*` (7-business-day clock starts).
+2. Custodian A sends `email.pdf` → mint **`OPR-26-000001-4`** (`cloud_b_allowed = false`).
+3. Custodian B later sends the **exact same bytes** under a second production → mint **`OPR-26-000002-...`** (2 productions = 2 `OPR`s under N2!), storing **only 1** SHA-256 copy underneath. `svc-rose` reads are audit-logged; Paperless copy waits for redaction/approval.
+
+---
+
+## 6. Proposed Identifier Adjustments & Unresolved Spec Gaps
+
+1. **Move `TT-ID` to fixed 5 digits (`TT{L}{NNNNN}`) before ID #1 *(recommended)*** — jumps cap from `259,999` → **`2,599,999`** and avoids the proven ASCII rollover sort anomaly (`TTA00001` sorting before `TTZ9999`).
+2. **Add `'GRADED'` to `22.sql` `ids.document_version.status`** — closes the 1-token mismatch between `02` §3.7 and `22.sql:493-498`.
+3. **Adopt `BIZ-{CAT3}-{NNNNNNN}-{C}`** for `biz.item` — gives personal/non-document/audio inventories a human-readable, ISO 7064-checked ID without touching `PP-`/`TT`/`W-`/`DOC-`.
+4. **Lock `location_id` `#AA#` (`202,800`) + `shoot_id` base-26 (`OB` leap day)** — matches existing `media-review/lib/place_ids.py` & `RULES.md` verbatim (zero rewrite cost).
+5. **Use `UTC` for `ORQ`/`OPR`/`ARC` year boundaries & `Crockford32` for `DELIV4`** — avoids DST/lookalike bugs.
+6. **Add `mission_set_id` grouping & `ids.sidecar`** (already in `22.sql`) — handles 300–1,500-frame photogrammetry missions and double-ext `DJI_0002.DNG.xmp` without flooding review.
+7. **OPRA NJ holiday calendar** — add configurable holiday list to the 7-business-day deadline calculator.
+
+---
+
+## 7. Ranked Blockers & Recommendations (Summary)
+
+Full analysis with *Why Recommended*, *Alternate Options*, and *Impact* lives in [`Recommendations-and-Gap-Resolution-v1.0.0.md`](docs/AIRFILE/v1.0.0-rc-review/Recommendations-and-Gap-Resolution-v1.0.0.md):
+
+| Rank | Severity | Item | Status |
+| :-: | :--- | :--- | :--- |
+| 1 | P0 Security | Un-deferred NAS/2FA/vaulting/`rokbot`/`UGREENlink` hardening (`17`) | Approval Gate / Live Host |
+| 2 | P0 Infra | Wait for active HPE `OAISYS1` iLO update → Live USB triage → Proxmox VE | Blocked on iLO Update |
+| 3 | P0 Data | Verify Neon PG version + keep 48-table `bam-registry` separate from 26-table `bam_pipeline` | **`database.py` Fixed in PR**; live check pending |
+| 4 | P0 Code | Retire PR #17 `PP-DOC-...` export (`repository.py`) + migrate `prep.py` & `catalog.py` | **`repository.py` Fixed in PR**; `prep`/`catalog` next PR |
+| 5 | P0 Code | Remove `st_mtime` fallback for `shoot_id` | **`RULES.md` Fixed in PR**; `prep.py` next PR |
+| 6 | P0 Safety | Live Paperless pre-flight (SHA-256 vs MD5, Tika/Gotenberg, V02 ASN, `cutover_inventory`) | Live Host Check |
+| 7 | P0 HA | Build `id_service` + `sync.writer_lease` (Hetzner primary → VM 102 → `bamnas`) | Approval Gate + Stage 2 |
+| 8–14 | P1–P2 Spec | `TT-ID` 5-digit cap, `AIRFILE_CHECK_ALGO` default flip, Retention register, `GRADED`, `BIZ-`, `DD`/`#AA#`, `DELIV4`/UTC | **CI Fixed in PR**; rest awaiting sign-off |
+| 15–18 | P2–P3 Ops | Batched AI commits + Ollama, `server.ts` auth vs retire, dirty checkout archive, magic-byte encrypted-zip sniffer | Next PRs |
+
+---
+
+## 8. Core Policies & Procedures (SOP Summary)
+
+Full enforceable SOPs, unintended consequences, and third-party matrix: [`Policies-and-Procedures-v1.0.0.md`](docs/AIRFILE/v1.0.0-rc-review/Policies-and-Procedures-v1.0.0.md).
+- **SOP-01:** Copy-only custody (`KEY.partial` → `KEY.ready`).
+- **SOP-02:** Single minting authority (`id_service` / `fencing_epoch`), ISO 7064 Mod 37,36, no SMB SQLite.
+- **SOP-03:** API-first Paperless (`staging/` only, V01 ASN only, no `"Merge as versions"`).
+- **SOP-04:** Lightroom read-only `G_OriginalMedia`, auto-XMP off, nightly `.lrcat` zip backup (skip `*.lrdata`).
+- **SOP-05:** `WEBID` internal-only; `PPID` public (GPS-stripped); `CLIENT5` deliveries (30-day link).
+- **SOP-06:** OPRA isolated (`opra.*`), 1 `OPR`/production, `svc-rose` audited, redact before Paperless.
+- **SOP-07:** Archives 90+ days post-done; sealed = immutable; unopened containers flagged if encrypted.
+- **SOP-08:** Backblaze B2 **≥60–90d object lock**, 35-day restore freshness, `mint_locked` after restore.
+- **SOP-09:** `roK` + all **8 approvers** for permanent archival destruction; `bamadmin` break-glass only.
+- **SOP-10:** P0 2FA, secret vault, `rokbot` split, `UGREENlink` hardened.
+
+---
+
+## 9. Unintended Consequences & Third-Party Software Impact
+
+- **Top mitigations:** No `mtime` fallback (prevents corrupted `shoot_id`); API-first Paperless (prevents V02 ASN Trash crashes & SMB `inotify` misses); `EMPTY_TRASH_DELAY=90` + `document_exporter` (prevents metadata loss); `G_OriginalMedia` RO + auto-XMP off (prevents hash rot); `K_Personal` indexed in `biz.item` (prevents Paperless copy bloat); ≥60–90d B2 object lock (covers 35-day restore window); `fencing_epoch` (prevents split-brain).
+- **Best-assisted tools:** Lightroom Classic (keyboard triage + Publish DAG), Paperless-ngx (clean API uploads + Custom Fields), Cloudflare R2/CDN (unified `PPID` cache keys), Backblaze B2/`restic` (incremental encrypted lock), WebODM (`mission_set_id`), local Ollama (air-gapped sensitive docs).
+- **Tools needing guardrails:** Paperless UI (`"Merge as versions"` banned), Lightroom (auto-XMP off, `.lrcat` off SMB), UGOS/SMB (reboot mount check, no SQLite over SMB), Windows/macOS (uppercase IDs, normalized `/` paths).
+
+---
+
+## 10. Repository Layout, Testing & Automation Roadmap
+
+| Subsystem | Path | Purpose |
+| :--- | :--- | :--- |
+| **AIRFILE Core & OPRA** | `airfile/` | Custody engine, `bamid`, `v1_ids.py`, independent ledger, Paperless filing, Private OPRA, `restic` backups, deletion gate. |
+| **AIR Media Analysis** | `pipeline/` | Prep, EXIF, AI tags, place/shoot codes, derivatives, R2/S3/GCS SigV4 publishing, 26-table Postgres sync. |
+| **Myra Review Catalog** | `media-review/` | SQLite WAL + FTS5 bot review catalog, `RULES.md`, Obsidian/CSV/Notion exports. |
+| **Review Console** | `server.ts`, `src/`, `public/` | Bun/TS local web review UI (loopback default; auth/wiring pending). |
+| **Active `v1.0.0-rc` Specs** | `docs/AIRFILE/` | Canonical vault notes, `22.sql` DDL, Recommendations, SOPs, Historical archive. |
+
+### Verified Local & CI Test Suites
+- **GitHub Actions (`.github/workflows/airfile.yml`)** — updated in this PR to run `./airfile-run doctor`, `pipeline/tests`, **`media-review/tests`**, **`AIRFILE_CHECK_ALGO=iso7064_mod37_36 airfile.test_v1_ids`**, `airfile` unittests, and 128-file `stress_system.py`.
+- **Two isolated Windows synthetic sandboxes (outside repo, 49/49 passing):**
+  - `air-id-issuer-sandbox`: `35/35 OK` (ISO 7064, 1,000-trial fuzz, `plan → commit`, offline `sequence_block`, `provisional` clash, `ASN`/dual-hash, `deletion_audit`, 4-thread concurrency, fault-injection, CLI, reversible comparators).
+  - `air-intake-preservation-sandbox`: `14/14 OK` (`KEY.partial→.ready`, crash/restart replay, `SimulatedPaperlessAPI`, V02 ASN/Trash/Tika/MD5, backup/restore/lock/reconcile, Archives 90d, OPRA N2, 8-approver gate, Cloud Router I5, Lightroom DAG).
+
+---
+
+## 11. 18 Prioritized Recommended Next Actions
+
+1. **Let the active HPE `OAISYS1` iLO firmware update finish** cleanly without interruption *(Kevin — Hardware)*.
+2. **Execute P0 security hardening (`17`)**: 2FA on all accounts, secret vaulting, split `rokbot`, harden `UGREENlink` *(Kevin / Cody — P0)*.
+3. **Verify Neon PostgreSQL server version (`SELECT version();`)** and confirm separate `bam-registry` (48 tables) vs `bam_pipeline` (26 tables) DBs *(Kevin / Ops — P0)*.
+4. **Sign off on the 8 clarifying questions in §12** (especially 5-digit `TT-ID`, Hetzner vs LAN-first HP VM 102, `GRADED`, `BIZ-`) *(Kevin)*.
+5. **Run read-only Live USB forensic triage on `OAISYS1`** (`hp-disk-triage-*.txt`, `MSDM`, RAID vs HBA IT-mode, SMART, byte sampling) *(Kevin + Ops)*.
+6. **Preserve anything recoverable from `OAISYS1`** to `bamnas` with SHA-256 manifest before any disk test/wipe *(Ops)*.
+7. **Complete `OAISYS1` diagnostic stress suite & install Proxmox VE** (VMs 101 Paperless, 102 `bam-pipeline`/`id_service`, 103 Ollama, 104 WebODM) *(Ops — Approval Gate)*.
+8. **Deploy `22.sql` (48 tables) to an isolated Neon `training`/`test` branch** and run RBAC/trigger/GiST constraint tests *(Dev — Stage 1)*.
+9. **Check live `bamnas` Paperless-ngx version + SHA-256 migration + encrypted-mount reboot persistence** `[U]` *(Ops)*.
+10. **Open next code PR** replacing `pipeline/air/prep.py:212` `build_pp_id` + `st_mtime` and `media-review/lib/catalog.py:mint_pp_ids`, updating test fixtures *(Dev)*.
+11. **Flip `AIRFILE_CHECK_ALGO` default to `iso7064_mod37_36`** once legacy CRC-32 fixtures are migrated *(Dev)*.
+12. **Build minimal Tailscale-only `id_service` HTTP/TLS API** wrapping `bamid` + `sync.writer_lease` (`fencing_epoch`) + `sync.sequence_block` *(Dev — Stage 2)*.
+13. **Add `postgres:16` service container to CI** running `22.sql` & `id_service` integration tests *(Dev)*.
+14. **Draft `Retention-Register-v1.0.md` + `nj_holidays.json`** for OPRA deadlines *(Rose — Compliance)*.
+15. **Configure Backblaze B2 bucket with ≥60–90 day object lock** and execute first real `V3` restore check *(Ops)*.
+16. **Complete live Paperless `cutover_inventory` (incl. Trash)** and Canon DR-C225 Code-39 contrast trial *(Rose / Ops)*.
+17. **Run HA failover + offline replay + B2 restore-lock drill** before production switch *(Dev / Ops)*.
+18. **Reconcile/archive dirty `/home/admin/development/github/air`** (Dec 8–9 patchset) after saving diff patch *(Kevin / Dev)*.
+
+---
+
+## 12. Open Questions Requiring Your Clarification
+
+1. **Fixed 5-digit `TT{L}{NNNNN}` (2.6M, zero rollover) before ID #1**, or keep 19-char `TT{L}{NNNN}` (259,999, sort by DB `seq_val`)?
+2. **`id_service` primary host:** Hetzner primary (+ pre-leased `sequence_block` on HP VM 102) vs. LAN-first HP VM 102 primary?
+3. **Add `'GRADED'`** to `ids.document_version.status` (19 tokens) and allow `is_final = true`?
+4. **Approve `BIZ-{CAT3}-{NNNNNNN}-{C}`** for `biz.item` non-media NAS inventory, or UUIDv7 only?
+5. **OPRA holidays & year rollover:** Exclude NJ state holidays on the 7-business-day clock? **UTC** or **ET** on New Year's Eve?
+6. **Bun review console (`server.ts`):** Keep & add auth, or retire in favor of Lightroom + Obsidian + Paperless?
+7. **Cloud AI fallback:** Local Ollama only for everything, or allow Cloud AI Gateway for public-cleared non-sensitive media?
+8. **PR #17 migration:** OK to replace `prep.py:build_pp_id` / `st_mtime` and `catalog.py:mint_pp_ids` in the next PR?
