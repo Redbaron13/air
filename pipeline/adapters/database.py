@@ -81,10 +81,22 @@ def select_database(environ=None) -> DatabaseSelection:
 
 
 def resolve_sync_url(*, neon: bool, environ=None) -> str | None:
-    """URL for the existing journal sync. An explicit Neon sync keeps its flag."""
+    """URL for the 26-table media-analysis journal sync.
+
+    Explicit Neon sync checks ``NEON_DATABASE_URL`` first, then the scoped
+    pipeline env vars ``DATABASE_URL_BAM_PIPELINE`` /
+    ``DATABASE_URL_BAM_PIPELINE_DEV``. It intentionally does NOT fall back to
+    ``DATABASE_URL_BAM_REGISTRY`` (reserved for the separate 48-table ID
+    authority database defined in ``22 Identifier Database Design.sql``).
+    """
     env = _environ(environ)
     if neon:
-        return env.get("NEON_DATABASE_URL") or None
+        return (
+            env.get("NEON_DATABASE_URL")
+            or env.get("DATABASE_URL_BAM_PIPELINE")
+            or env.get("DATABASE_URL_BAM_PIPELINE_DEV")
+            or None
+        )
     selected = select_database(env)
     if selected.dialect != "postgres":
         return None
