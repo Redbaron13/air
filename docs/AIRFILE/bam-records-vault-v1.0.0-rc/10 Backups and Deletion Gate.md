@@ -15,7 +15,7 @@ Back to [[00 Start Here]]
 1. Snapshots (S1): undo only.
 2. `C_CopyBackups` on Volume 2 (B1): same-box protection only [K].
 3. Paperless export (B2).
-4. Cold (B3): **v0.9.1 sizing note:** Kevin's 5 TB drive is undersized for `12.88 TiB` allocated NAS storage; upgrade to **≥16 TB** external drive or scope Cold B3 strictly to priority tiers 1–4 until expanded.
+4. Cold (B3): **Confirmed interim (Dec 24, 2026) [K]:** Kevin's **5 TB external drive scoped strictly to Priority Tiers 1–4** (`1` registries/counter dump, `2` Paperless exports, `3` `R_OPRA`, `4` `A_Archives`). Tiers 5–8 (`G_OriginalMedia`, `B_BAM`/`E_Education`, `K_Personal`, `M_Medialibrary/archive`) rely on RAID 1 + Disaster B (B2 ≥60–90d lock) + Offsite Drive A until a ≥16–20 TB drive is purchased.
 5. Disaster (B4): A offsite drive monthly; B archive-only cloud (Backblaze B2), nightly, default for `cloud_b_allowed = true` items (**false by default** for `privileged`, `medical`, `benefits`, and `opra` classes!).
 
 Every job is Incremental, never Mirror. Nightly compressed `.lrcat` Lightroom catalog backup (with SHA-256, excluding `*.lrdata` caches) is included in B1 and B4.

@@ -27,6 +27,13 @@ def canonical(value):
 def key(*parts):
     return hashlib.sha256(canonical(parts)).hexdigest()
 def checked(stem):
+    algo=os.environ.get('AIRFILE_CHECK_ALGO','crc32_mod26').strip().lower()
+    if algo=='iso7064_mod37_36':
+        try:
+            from airfile.v1_ids import with_check_mod37_36
+        except ImportError:
+            from v1_ids import with_check_mod37_36
+        return with_check_mod37_36(stem)
     return stem+'-'+chr(65+zlib.crc32(stem.replace('-','').encode('ascii'))%26)
 def parse(kind,code):
     if kind=='media':
@@ -35,7 +42,7 @@ def parse(kind,code):
         return scope+'-seq',seq
     prefix,width=KINDS[kind]
     pattern={'checkout':r'CKO-(['+ALPHABET+']{8})','record':r'DOC-(\d{7})','webid':r'W-(['+ALPHABET+']{8})','archive':r'ARC-(\d{4})-(\d{5})','opra-record':r'OPR-(\d{2})-(\d{6})','opra-request':r'ORQ-(\d{2})-(\d{4})'}[kind]
-    m=re.fullmatch(pattern+'-[A-Z]',code,re.ASCII)
+    m=re.fullmatch(pattern+'-[0-9A-Z]',code,re.ASCII)
     if not m or checked(code.rsplit('-',1)[0])!=code: raise ValueError('Invalid '+kind+' authority response.')
     if kind in ('webid','checkout'):return prefix,0
     n=int(m.groups()[-1])

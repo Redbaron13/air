@@ -66,7 +66,8 @@ The BAM record management protocol is the larger manager. The BAM media pipeline
 28. [[28 v0.9.1 Revision Rationale and Change Summary]] (new in v0.9.1; action taken, alternatives considered, why better, and pipeline impact for every revision)
 29. [[29 Paperless-ngx Integration Architecture]] (new in v0.9.2; API-first intake, ASN rescan fix, Tika/Gotenberg, SHA-256 vs MD5 & PDF/A hash split, Trash/backup reality, `K_Personal` single-copy rule)
 30. [[30 Master Architecture, Conflict Audit and Network Topology]] (new in v0.9.3; full remaining-vs-resolved conflict audit, external systems, HP Proxmox, MyCloud Home migration, AI Gateway, LAN & Tailscale topology)
-31. [[Changelog]]
+31. [[31 HP Server Diagnostics and Proxmox Cutover Plan]] (new Dec 24, 2026; pre-Proxmox hardware inventory, Memtest/SMART/stress-ng/fio/iperf3 diagnostics, VM/LXC layout 101–104, cutover sign-off)
+32. [[Changelog]]
 
 ## Labels used in this vault
 

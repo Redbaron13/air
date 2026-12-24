@@ -47,7 +47,7 @@ Full folder trees: [[15 Folder Setup and Automations]].
 | Primary | bamnas Volume 2 (RAID 1) | In place |
 | Snapshots | Undo only, not backup | Planned |
 | Same-box copies | `C_CopyBackups/` | Same-box protection only [K] |
-| Cold | **≥16 TB upgrade recommended** (Kevin's 5 TB drive is **interim priority 1–4 only** after its data is ingested) | Unassigned until ingested [K] |
+| Cold | **Confirmed interim (Dec 24, 2026) [K]:** Kevin's **5 TB external drive scoped strictly to Priority Tiers 1–4** (`1` registries/counter dump, `2` Paperless exports, `3` `R_OPRA`, `4` `A_Archives`) until a ≥16–20 TB drive is bought | Interim Active [K] |
 | Disaster A | Offsite rotated drive, monthly | Both built; A alternate [K] |
 | Disaster B | **Backblaze B2** archive-only cloud copy [K, Dec 21, Decision 2], encrypted before upload, **≥60–90 day object lock**, nightly, `restic check --read-data-subset`; `cloud_b_allowed = false` default on sensitive classes | Decided [K]; bucket & budget setup pending |
 | Time Machine | Mac backups | 2 TB [K] |
