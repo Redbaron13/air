@@ -126,3 +126,14 @@ def write_identifier_repository(
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(encoded, encoding="utf-8")
     return output_path
+
+
+# ---------------------------------------------------------------------------
+# v1.0.0-rc merged Website PPID helpers (PR #17 `build_pp_id` above is RETIRED
+# into `expired` schema per Dec 21, 2026 — retained here only for legacy reads).
+# ---------------------------------------------------------------------------
+from airfile.v1_ids import (  # noqa: E402,F401
+    WEBSITE_PPID_RE,
+    build_website_ppid,
+    validate_website_ppid,
+)

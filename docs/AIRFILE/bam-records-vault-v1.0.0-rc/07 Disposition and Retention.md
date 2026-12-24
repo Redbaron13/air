@@ -1,0 +1,52 @@
+---
+title: "Disposition and Retention"
+version: 1.0.0-rc
+date: 2026-12-23
+status: "Release Candidate v1.0.0-rc — scrubbed for consistency; pending Kevin approval & live-host checks"
+owner: roK
+---
+
+# Disposition and Retention
+
+Back to [[00 Start Here]]
+
+## The rule
+
+**Nothing is disposed of until a retention register exists and the retention approval gate passes.** Decision 21 [K, Dec 21, 9:29 AM ET]: **roK is the retention owner**, and all **8 approvers** (Lenny, Fin, Vera, Bob, Rex IT, Myra, Hector, and Rose) must approve before **permanent archival destruction** (`bamadmin` break-glass is reserved for Kevin). Rose drafts the retention register (follow-up item 15 [K]). No retention register existed as of Dec 21 [V for the files read].
+
+## Disposition by file type
+
+| Item | What happens to the source | What happens to copies | Removal allowed when |
+| --- | --- | --- | --- |
+| Camera cards and new shoots | Copied, never moved. "Retain the card." (cutover plan) | Originals copied to `G_OriginalMedia/`, verified by SHA-256 | Only under the deletion gate and retention rule. Originals are permanent |
+| Media originals in `G_OriginalMedia/` | Write-once | Cold and disaster copies | Never removed by automation |
+| Cloud sources (OneDrive, Dropbox, Google, iCloud) | Read only; copies pulled to `inbox/` | Inbox copy kept until S6 or D4 verifies | Inbox copy cleared for removal after verification; cloud original stays until Kevin decides |
+| Paper originals | Kept | PDF/A scan in Paperless | Not shredded until retention register says so and the scan is verified |
+| Digital documents | Kept at source | Paperless holds the canonical copy | Records stay live in Paperless until the retention register allows removal |
+| Historical archives (zip, pst, iso) | Kept | Registered unopened in `A_Archives/containers/` | Retention register |
+| Full drives, including the 5 TB | Source drive not changed during intake | Routed copies | Reuse only after reconcile report, verified disaster copy (or Kevin signs the gap), and Kevin approves the wipe |
+| 5 TB drive after ingest | Interim cold tier (priority 1–4 only; ≥16 TB upgrade recommended) | n/a | Same order; then encrypted and plugged in only for backup runs |
+| Exact duplicates | Kept | Logged, not stored again | Retention register; never auto-deleted |
+| Active check-out copies | Working copies only | New revision in Managed at check-in | Active is never the only copy |
+| Closed jobs | n/a | Sealed ARC package; `M_Medialibrary/archive/<job_id>/` | Current copy removed only after the archive copy has one verified backup |
+| Rebuildable derivatives | n/a | `M_Medialibrary/` | May be rebuilt; still no auto-delete |
+| `T_Transfer/` landing | Bulk landing only, never canonical | Routed out | "Emptied after routing" (Rex tree). Must still pass the deletion gate and retention rule [R] |
+| OPRA records | Kept | `R_OPRA/records/` | Retention register; Kevin only |
+
+## Deletion gate (Dec 11) [V]
+
+Normal callers and bots may retire files only when every manifest member has a backup SHA-256 and a verified offsite restore readback of those same bytes (`offsite: true`). Anything short of that is refused. Break-glass is Kevin only (`KevinBaron` interactive, 3 warnings, short hash slice = first 4 + last 6 chars of manifest SHA-256; `bamadmin` reserved for NAS admin break-glass). See [[10 Backups and Deletion Gate]].
+
+## Retention owner and destruction approval (Kevin, Dec 21, 2026, 9:29 AM ET) [K]
+
+- **roK** is the retention owner (Decision 21 resolved).
+- **8 approvers for permanent archival destruction:** Lenny, Fin, Vera, Bob, Rex IT, Myra, Hector, and Rose. Each one must approve before roK issues a destruction approval.
+- Any one approver saying no-go blocks the destruction.
+- Caveat: Kevin can execute a destruction override, after proper warnings, on any file, folder or database as he desires.
+- The retention register (Rose drafting, follow-up item 15 [K]) is still required, and the deletion gate still applies.
+
+## Resolved decision references
+
+- **Decision 15 (archive trigger):** [K, Dec 21] archive only when marked done; start archiving 90 days after complete and delivered; hosted jobs wait until hosting ends.
+- **Decision 18 (archive contents):** [K, Dec 21] finals plus signed and filed versions (expanded status list requested).
+- **Decision 21 (retention owners):** [K, Dec 21] roK + 8 approvers confirmed above.

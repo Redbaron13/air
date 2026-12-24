@@ -1,3 +1,27 @@
+# AIR — Baron Records Management System (`Redbaron13/air`)
+
+> [!IMPORTANT]
+> **Canonical Source of Truth — `v1.0.0-rc` (December 23, 2026)**
+> **`Redbaron13/air` (`AIR`)** is the authoritative source of truth for the **entire Baron Records Management System**, with the **`bam-media-pipeline`** nested inside it.
+>
+> - **Start Here (Active `v1.0.0-rc` Specs):** [`docs/AIRFILE/Start-Here.md`](docs/AIRFILE/Start-Here.md)
+> - **Master Architecture, Conflict Audit & LAN/Tailscale Topology:** [`30 Master Architecture`](docs/AIRFILE/bam-records-vault-v1.0.0-rc/30%20Master%20Architecture%2C%20Conflict%20Audit%20and%20Network%20Topology.md)
+> - **PostgreSQL 16/17 DDL (48 tables, 6 schemas, RBAC, GiST, HA lease):** [`22 Identifier Database Design.sql`](docs/AIRFILE/bam-records-vault-v1.0.0-rc/22%20Identifier%20Database%20Design.sql)
+> - **Lightroom Classic & Creative Integration:** [`27 Lightroom Classic Integration`](docs/AIRFILE/bam-records-vault-v1.0.0-rc/27%20Lightroom%20Classic%20and%20Creative%20Software%20Integration.md)
+> - **Paperless-ngx API-First Architecture:** [`29 Paperless-ngx Integration`](docs/AIRFILE/bam-records-vault-v1.0.0-rc/29%20Paperless-ngx%20Integration%20Architecture.md)
+> - **Historical Archive & Retired PR #17 `PP-` Spec:** [`docs/AIRFILE/Historical/Changelog-Index.md`](docs/AIRFILE/Historical/Changelog-Index.md)
+>
+> **Key `v1.0.0-rc` Rules Overriding Earlier Sections Below:**
+> 1. **Check Digits:** **ISO 7064 Mod 37,36** (pure `0-9A-Z`, 100% single-char typo catch) across `TT-ID`, `WEBID`, `DOCID`, `ORQ`, `OPR`, `ARC`, `CKO`.
+> 2. **Pipeline Tracking vs Website:** `TT{L}{NNNN}-{VVV}{RRRRRR}-{C}` (19 chars, natural A→Z sort, `TMP` deprecated for new runs); **6-digit `PPID`** (`000001–999999`, `B`/`A` Before/After, `1-hour × 4` slots); **`WEBID` internal-only**; **PR #17 `PP-` retired** to `expired` schema.
+> 3. **Verified Live Code (`media-review/lib/place_ids.py`):** Confirms Type-2 generator includes `#aA#`/`#Aa#` (uppercase `4KP2`, **202,800** uppercase codes across `A#A#`, `#A#A`, `#AA#`) and assigns a 5th same-hour visit to the next unused `00–99` slot.
+> 4. **Records & Media:** API-first Paperless-ngx (`paperless/staging/kevin-drop/` → `svc-records` → REST API, `pdfa_sha256` split, Tika + Gotenberg); preserve real `G_OriginalMedia` Lightroom layout (read-only SMB, auto-XMP off).
+> 5. **Authority & Security:** Neon PostgreSQL master (verify live `SELECT version();`) + `id_service` (`sync.writer_lease` fencing epochs); P0 security hardening (2FA, vaulting, `rokbot` split, `UGREENlink` hardened, `cloud_b_allowed = false` default) **un-deferred**; Backblaze B2 **≥60–90 day object lock**.
+>
+> *(The existing v3.0.0 / PR #17 code overview below is retained pending code alignment PRs; where it conflicts with `docs/AIRFILE/Start-Here.md`, the `v1.0.0-rc` specification controls.)*
+
+---
+
 # AIRFILE & AIR Media Pipeline (`Redbaron13/air`)
 
 **Operator Release 3.0.0 · Custody-Grade Records Preservation, Automated Drone/Site Media Analysis, and Verified Public Publishing**
