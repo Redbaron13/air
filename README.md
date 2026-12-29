@@ -286,7 +286,7 @@ Full analysis with *Why Recommended*, *Alternate Options*, and *Impact* lives in
 | 5 | P0 Code | Remove `st_mtime` fallback (`prep.py`, `place_ids.py`, `places.py`, `RULES.md`) | **Implemented in PR #20** |
 | 6 | P0 Safety | Live Paperless pre-flight (SHA-256 vs MD5, Tika/Gotenberg, V02 ASN, `cutover_inventory`) | Live Host Check |
 | 7 | P0 HA | Build `id_service` + `sync.writer_lease` (**VM 102 primary** → Hetzner #1 → `bamnas` #2) | Approval Gate + Stage 2 |
-| 8–14 | P1–P2 Spec | 5-dig `TT-ID`, `GRADED`, NJ holidays, `ET` year prefix, `NASID` draft; `AIRFILE_CHECK_ALGO` default flip pending | **1A/3A/5aA/5bA/4A-draft in PR #20**; default flip next |
+| 8–14 | P1–P2 Spec | 5-dig `TT-ID`, `GRADED`, NJ holidays, `ET` year prefix, `NASID & CATID v1.0`, `AIRFILE_CHECK_ALGO` default flip | **Implemented (PR #20 & #21)** |
 | 15–18 | P2–P3 Ops | Hybrid cloud AI gate, GET-only `readonly_dashboard.py` (`server.ts` reversible retire), dirty checkout archive, encrypted-zip sniffer | **6A/7A in PR #20**; batch AI/sniffer next |
 
 ---
@@ -360,4 +360,4 @@ Full enforceable SOPs, unintended consequences, and third-party matrix: [`Polici
 
 - **1A–8A:** All resolved and recorded in §6 above (`TT{L}{NNNNN}`, LAN-first HP VM 102, `'GRADED'`, NJ holidays, `ET` year prefix / `UTC` DB, GET-only dashboard + reversible `server.ts`, hybrid public-cleared cloud AI gate, PR #17 & `mtime` migration).
 - **Still open for Kevin's review:** Finalize the 6 design choices in [`NASID-Proposed-Draft-v0.1.md`](docs/AIRFILE/v1.0.0-rc-review/NASID-Proposed-Draft-v0.1.md) before any `NASID` code/counter is implemented.
-- **Deferred code hygiene:** Flipping `airfile/bamid.py` default `AIRFILE_CHECK_ALGO` from `crc32_mod26` → `iso7064_mod37_36` (once legacy CRC-32 test fixtures migrate) and confirming `HUMAN_ADMIN` (`bamadmin` vs `KevinBaron`) in `airfile/deletion.py`.
+- **Completed in PR #21:** `airfile/bamid.py` now defaults `AIRFILE_CHECK_ALGO` to `iso7064_mod37_36` (and `allocate()` always mints ISO 7064); `airfile/deletion.py` uses `HUMAN_ADMIN = "bamadmin"` (keeping stricter file-by-file SHA-256 verification); `NASID & CATID v1.0` implemented in `airfile/nasid.py` + `tools/catid_admin.py`.

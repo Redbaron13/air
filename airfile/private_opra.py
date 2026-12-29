@@ -48,21 +48,33 @@ def connect(root):
     c.execute('CREATE INDEX IF NOT EXISTS private_receipt_opr ON receipts(opr)')
     c.execute('CREATE TABLE IF NOT EXISTS receipt_sources(orq TEXT,delivery TEXT,sender TEXT,PRIMARY KEY(orq,delivery))')
     return c
+def _us_eastern_date(dt_utc):
+    try:
+        return dt_utc.astimezone(ZoneInfo('America/New_York')).date()
+    except ZoneInfoNotFoundError:
+        y=dt_utc.year
+        # US DST: 2nd Sunday in March (07:00 UTC) -> 1st Sunday in November (06:00 UTC)
+        mar1=date(y,3,1); dst_start=datetime(y,3,8+(6-mar1.weekday())%7,7,0,tzinfo=timezone.utc)
+        nov1=date(y,11,1); dst_end=datetime(y,11,1+(6-nov1.weekday())%7,6,0,tzinfo=timezone.utc)
+        off=4 if dst_start<=dt_utc<dst_end else 5
+        return (dt_utc-timedelta(hours=off)).date()
 def default_due_date(submitted_on=None,business_days=7):
-    """Compute NJ OPRA statutory due date using opra_calendar + config/nj_holidays.json."""
+    """Compute NJ OPRA due date & return (iso_date, note) flagging any missing holiday year."""
     if submitted_on is None:
-        dt=datetime.now(timezone.utc)
-        try:
-            submitted_on=dt.astimezone(ZoneInfo('America/New_York')).date()
-        except ZoneInfoNotFoundError:
-            submitted_on=(dt-timedelta(hours=5)).date()
+        submitted_on=_us_eastern_date(datetime.now(timezone.utc))
     elif isinstance(submitted_on,str):
         submitted_on=date.fromisoformat(submitted_on)
     try:
         from airfile.opra_calendar import add_opra_business_days
     except ImportError:
         from opra_calendar import add_opra_business_days
-    return add_opra_business_days(submitted_on,business_days)['deadline_on']
+    res=add_opra_business_days(submitted_on,business_days)
+    missing=res.get('fallback_weekends_only_years') or []
+    if missing:
+        note=f"auto {business_days}-business-day deadline (weekends only — verify NJ holidays for {missing})"
+    else:
+        note=f"auto {business_days}-business-day NJ OPRA deadline"
+    return res['deadline_on'],note
 def request(c,ref,agency,submitted_on=None,auto_track=True):
     slug(ref)
     if not agency.strip():raise ValueError('Agency required.')
@@ -71,12 +83,17 @@ def request(c,ref,agency,submitted_on=None,auto_track=True):
         row=c.execute('SELECT orq,agency FROM requests WHERE ref=?',(ref,)).fetchone()
         if row:
             if row[1]!=agency:raise ValueError('Request key already used for another agency.')
-            return row[0]
+            orq=row[0]
+            if auto_track and not c.execute('SELECT 1 FROM tracking WHERE orq=?',(orq,)).fetchone():
+                due,note=default_due_date(submitted_on)
+                c.execute('INSERT INTO tracking_history(orq,due,closed,at,note) VALUES(?,?,?,?,?)',(orq,due,0,now(),note))
+                c.execute('INSERT OR REPLACE INTO tracking VALUES(?,?,?)',(orq,due,0))
+            return orq
         orq=issue(c,'opra-request','private',ref)
         c.execute('INSERT INTO requests VALUES(?,?,?)',(ref,orq,agency))
         if auto_track:
-            due=default_due_date(submitted_on)
-            c.execute('INSERT INTO tracking_history(orq,due,closed,at,note) VALUES(?,?,?,?,?)',(orq,due,0,now(),'auto 7-business-day NJ OPRA deadline'))
+            due,note=default_due_date(submitted_on)
+            c.execute('INSERT INTO tracking_history(orq,due,closed,at,note) VALUES(?,?,?,?,?)',(orq,due,0,now(),note))
             c.execute('INSERT OR REPLACE INTO tracking VALUES(?,?,?)',(orq,due,0))
         return orq
 def track(c,orq,due,closed,note=None):

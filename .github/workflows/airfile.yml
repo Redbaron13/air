@@ -83,10 +83,24 @@ jobs:
               IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='sync.sequence_block'::regclass AND contype='x') THEN
                 RAISE EXCEPTION 'EXCLUDE USING gist constraint missing on sync.sequence_block';
               END IF;
-              -- Verify audit_log immutability trigger blocks UPDATE/DELETE
-              IF (SELECT count(*) FROM pg_trigger WHERE tgrelid='ids.audit_log'::regclass AND NOT tgisinternal) < 1 THEN
-                RAISE EXCEPTION 'Missing immutability trigger on ids.audit_log';
-              END IF;
-              RAISE NOTICE 'OK: 48 tables, GRADED, TT-ID 2599999, GiST, audit_log triggers verified';
+              -- Actually prove ids.audit_log blocks UPDATE and DELETE
+              INSERT INTO ids.audit_log(actor, action, prev_hash, row_hash)
+              VALUES ('ci-check', 'probe', repeat('0', 64), repeat('a', 64));
+              BEGIN
+                UPDATE ids.audit_log SET actor='tampered';
+                RAISE EXCEPTION 'ids.audit_log UPDATE was NOT blocked!';
+              EXCEPTION WHEN OTHERS THEN
+                IF SQLERRM LIKE '%NOT blocked%' THEN RAISE; END IF;
+              END;
+              BEGIN
+                DELETE FROM ids.audit_log;
+                RAISE EXCEPTION 'ids.audit_log DELETE was NOT blocked!';
+              EXCEPTION WHEN OTHERS THEN
+                IF SQLERRM LIKE '%NOT blocked%' THEN RAISE; END IF;
+              END;
+              RAISE EXCEPTION 'ROLLBACK_PROBE';
+            EXCEPTION WHEN OTHERS THEN
+              IF SQLERRM <> 'ROLLBACK_PROBE' THEN RAISE; END IF;
+              RAISE NOTICE 'OK: 52 tables, biz.*, GRADED, TT-ID 2599999, GiST, and audit_log UPDATE/DELETE immutability verified';
             END \$\$;
           "

@@ -6,6 +6,8 @@ same bytes (intentionally stricter than pack-level readback). The dedicated
 human admin account bamadmin may bypass that blocker from an interactive
 session after the warnings and a manifest-bound confirmation.
 Bots, service accounts, and the HTTP desk cannot invoke the bypass.
+Note: OS account/ACL separation (dedicated bamadmin user, read-only service accounts)
+remains the real security boundary; this module is defense-in-depth.
 """
 import hashlib
 import json
@@ -159,7 +161,11 @@ def retire(root, c, request):
     """Authorize, audit, then unlink. A refused request leaves the files in place."""
     digest, files = manifest_digest(request.get("files"))
     evidence = request.get("evidence") or {}
-    user = getpass.getuser()
+    try:
+        import pwd
+        user = pwd.getpwuid(os.getuid()).pw_name
+    except (ImportError, AttributeError, KeyError):
+        user = getpass.getuser()
     if backup_verified(files, evidence):
         record_hash = _append_audit(c, user, "verified-backup", digest, "file-by-file backup and offsite readback passed")
         decision = {"authorized": True, "path": "verified-backup", "manifest_sha256": digest, "audit": record_hash}

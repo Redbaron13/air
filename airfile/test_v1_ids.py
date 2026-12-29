@@ -127,12 +127,16 @@ class TestV1Identifiers(unittest.TestCase):
                 s2, src2, st2 = j.allocate_tt_seq()
                 self.assertEqual((s1, src1, st1), (1, "local_counter_provisional", "provisional"))
                 self.assertEqual((s2, src2, st2), (2, "local_counter_provisional", "provisional"))
-                # Pre-leased block switches status to 'issued' and refuses overflow
+                # Pre-leased block switches status to 'issued' and refuses overflow or overlap
                 j.lease_tt_block(100, 101)
                 self.assertEqual(j.allocate_tt_seq(), (100, "sequence_block", "issued"))
                 self.assertEqual(j.allocate_tt_seq(), (101, "sequence_block", "issued"))
                 with self.assertRaises(RuntimeError):
                     j.allocate_tt_seq()
+                with self.assertRaises(ValueError):
+                    j.lease_tt_block(50, 60)  # overlaps / precedes high-water 101
+                j.lease_tt_block(200, 200, source="vm102-block")
+                self.assertEqual(j.allocate_tt_seq(), (200, "vm102-block", "issued"))
                 # AIR_ID_SERVICE_URL fails closed when remote issuer isn't wired
                 with patch.dict(os.environ, {"AIR_ID_SERVICE_URL": "https://id.tail.example"}):
                     with self.assertRaises(RuntimeError):
