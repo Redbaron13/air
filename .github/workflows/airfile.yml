@@ -101,6 +101,26 @@ jobs:
               RAISE EXCEPTION 'ROLLBACK_PROBE';
             EXCEPTION WHEN OTHERS THEN
               IF SQLERRM <> 'ROLLBACK_PROBE' THEN RAISE; END IF;
-              RAISE NOTICE 'OK: 52 tables, biz.*, GRADED, TT-ID 2599999, GiST, and audit_log UPDATE/DELETE immutability verified';
+              -- Verify id_reader RBAC isolation (can read ids.lookup & biz.item_lookup; denied opra/priv/writes)
+              PERFORM set_config('role', 'id_reader', true);
+              PERFORM 1 FROM ids.lookup LIMIT 1;
+              PERFORM 1 FROM biz.item_lookup LIMIT 1;
+              BEGIN
+                PERFORM 1 FROM opra.request LIMIT 1;
+                RAISE EXCEPTION 'id_reader MUST NOT read opra.request!';
+              EXCEPTION WHEN insufficient_privilege THEN NULL;
+              END;
+              BEGIN
+                PERFORM 1 FROM priv.place_geo LIMIT 1;
+                RAISE EXCEPTION 'id_reader MUST NOT read priv.place_geo!';
+              EXCEPTION WHEN insufficient_privilege THEN NULL;
+              END;
+              BEGIN
+                INSERT INTO ids.audit_log(actor, action, prev_hash, row_hash) VALUES ('x','x',repeat('0',64),repeat('0',64));
+                RAISE EXCEPTION 'id_reader MUST NOT write ids.audit_log!';
+              EXCEPTION WHEN insufficient_privilege THEN NULL;
+              END;
+              PERFORM set_config('role', 'none', true);
+              RAISE NOTICE 'OK: 52 tables, biz.item_lookup, GRADED, TT-ID 2599999, GiST, audit_log immutability, and id_reader RBAC isolation verified';
             END \$\$;
           "

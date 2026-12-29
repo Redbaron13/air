@@ -236,24 +236,31 @@ def _targets(journal: Journal) -> list[tuple[str, str, str | None, str]]:
     return found
 
 
+AI_COMMIT_BATCH = 50
+
+
 def _per_item(root: Path, stage: str, *, allow_cloud_public: bool = False) -> dict:
     backend = resolve_backend()
     journal = _open(root)
     count = 0
     try:
         catalog = journal.tag_catalog()
-        for target_id, scope, path, kind in _targets(journal):
-            meta = _asset_cloud_meta(journal, target_id, scope)
-            if stage == "describe":
-                payload = _describe_one(journal, backend, target_id, scope, kind, path, asset_meta=meta, allow_cloud_public=allow_cloud_public)
-            elif stage == "reason":
-                payload = _reason_one(journal, backend, target_id, scope, kind, catalog, path, asset_meta=meta, allow_cloud_public=allow_cloud_public)
-            else:
-                payload = _validate_one(journal, backend, target_id, scope, kind, path, asset_meta=meta, allow_cloud_public=allow_cloud_public)
-            journal.add_pass(target_id, scope, stage, backend, payload)
-            if scope in {"still", "view"} and stage == "validate":
-                _apply_validation(journal, target_id, payload)
-            count += 1
+        targets = _targets(journal)
+        for start in range(0, len(targets), AI_COMMIT_BATCH):
+            chunk = targets[start : start + AI_COMMIT_BATCH]
+            with journal.transaction():
+                for target_id, scope, path, kind in chunk:
+                    meta = _asset_cloud_meta(journal, target_id, scope)
+                    if stage == "describe":
+                        payload = _describe_one(journal, backend, target_id, scope, kind, path, asset_meta=meta, allow_cloud_public=allow_cloud_public)
+                    elif stage == "reason":
+                        payload = _reason_one(journal, backend, target_id, scope, kind, catalog, path, asset_meta=meta, allow_cloud_public=allow_cloud_public)
+                    else:
+                        payload = _validate_one(journal, backend, target_id, scope, kind, path, asset_meta=meta, allow_cloud_public=allow_cloud_public)
+                    journal.add_pass(target_id, scope, stage, backend, payload)
+                    if scope in {"still", "view"} and stage == "validate":
+                        _apply_validation(journal, target_id, payload)
+                    count += 1
     finally:
         journal.close()
     return {stage: count, "backend": backend}

@@ -110,8 +110,63 @@ class TestNasidAndCatid(unittest.TestCase):
                 copy_name = nasid.managed_copy_filename(long_name, item["nasid"], target_dir=long_dir, max_path=240)
                 self.assertTrue(copy_name.endswith(f"__{item['nasid']}.pdf"))
                 self.assertLessEqual(len(long_dir) + 1 + len(copy_name), 240)
+
+                # create_managed_copy_file verifies SHA-256 readback & stores managed_copy_path
+                m2 = nasid.create_managed_copy_file(reg, item["nasid"], pdf, root / "managed")
+                self.assertTrue(m2["managed_copy_path"].endswith(f"__{item['nasid']}.pdf"))
+                self.assertTrue(Path(m2["managed_copy_path"]).is_file())
+
+                # write_os_metadata never mutates file bytes / SHA-256
+                before = pdf.read_bytes()
+                nasid.write_os_metadata(pdf, item["nasid"], item["catids"])
+                self.assertEqual(pdf.read_bytes(), before)
+
+                # reconcile_moves updates nas_rel_path by SHA-256 without duplicate NASID
+                moved_dir = root / "share_root" / "Taxes" / "2025"
+                moved_dir.mkdir(parents=True)
+                moved_file = moved_dir / "expenses-renamed.csv"
+                moved_file.write_bytes(csv_f.read_bytes())
+                rec = nasid.reconcile_moves(reg, "K_Personal", root / "share_root")
+                self.assertEqual(rec["count"], 1)
+                self.assertEqual(reg.lookup(s_item["nasid"])[0]["nas_rel_path"], "Taxes/2025/expenses-renamed.csv")
             finally:
                 reg.close()
+
+    def test_container_sniffer_and_eastern_time_and_legacy_parse(self) -> None:
+        import struct, zipfile
+        from datetime import datetime, timezone
+        try:
+            from airfile import bamid, container_sniff, eastern_time
+        except (ImportError, ModuleNotFoundError):
+            import bamid, container_sniff, eastern_time  # type: ignore[no-redef]
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td)
+            plain_zip = p / "plain.zip"
+            with zipfile.ZipFile(plain_zip, "w") as zf:
+                zf.writestr("a.txt", "hello")
+            self.assertFalse(container_sniff.sniff_container(plain_zip)["encrypted"])
+            enc_zip = p / "enc.zip"
+            enc_zip.write_bytes(b"PK\x03\x04\x14\x00\x01\x00" + b"\x00" * 30)
+            self.assertTrue(container_sniff.sniff_container(enc_zip)["encrypted"])
+            enc_pdf = p / "enc.pdf"
+            enc_pdf.write_bytes(b"%PDF-1.7\n1 0 obj << /Encrypt 2 0 R >>\n")
+            self.assertTrue(container_sniff.sniff_container(enc_pdf)["encrypted"])
+            plain_pdf = p / "plain.pdf"
+            plain_pdf.write_bytes(b"%PDF-1.7\n1 0 obj << /Type /Catalog >>\n")
+            self.assertFalse(container_sniff.sniff_container(plain_pdf)["encrypted"])
+        # Summer EDT (July 1 03:30 UTC == June 30 23:30 EDT)
+        self.assertEqual(eastern_time.eastern_date(datetime(2026, 7, 1, 3, 30, tzinfo=timezone.utc)).isoformat(), "2026-06-30")
+        # Winter EST (Jan 1 02:30 UTC == Dec 31 21:30 EST)
+        self.assertEqual(eastern_time.eastern_year(datetime(2027, 1, 1, 2, 30, tzinfo=timezone.utc)), 2026)
+        # bamid.parse rejects legacy CRC-32 by default, accepts only with explicit allow_legacy=True
+        with self.assertRaises(ValueError):
+            bamid.parse("record", "DOC-0000001-H")
+        self.assertEqual(bamid.parse("record", "DOC-0000001-A"), ("DOC", 1))
+        # Verify explicit allow_legacy only when env requests legacy algo
+        import os
+        from unittest.mock import patch
+        with patch.dict(os.environ, {"AIRFILE_CHECK_ALGO": "crc32_mod26"}):
+            self.assertEqual(bamid.parse("record", "DOC-0000001-H", allow_legacy=True), ("DOC", 1))
 
     def test_catid_admin_host_and_csrf_guards(self) -> None:
         from tools import catid_admin

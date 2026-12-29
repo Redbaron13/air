@@ -50,14 +50,10 @@ def connect(root):
     return c
 def _us_eastern_date(dt_utc):
     try:
-        return dt_utc.astimezone(ZoneInfo('America/New_York')).date()
-    except ZoneInfoNotFoundError:
-        y=dt_utc.year
-        # US DST: 2nd Sunday in March (07:00 UTC) -> 1st Sunday in November (06:00 UTC)
-        mar1=date(y,3,1); dst_start=datetime(y,3,8+(6-mar1.weekday())%7,7,0,tzinfo=timezone.utc)
-        nov1=date(y,11,1); dst_end=datetime(y,11,1+(6-nov1.weekday())%7,6,0,tzinfo=timezone.utc)
-        off=4 if dst_start<=dt_utc<dst_end else 5
-        return (dt_utc-timedelta(hours=off)).date()
+        from airfile.eastern_time import eastern_date
+    except ImportError:
+        from eastern_time import eastern_date
+    return eastern_date(dt_utc)
 def default_due_date(submitted_on=None,business_days=7):
     """Compute NJ OPRA due date & return (iso_date, note) flagging any missing holiday year."""
     if submitted_on is None:

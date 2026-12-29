@@ -87,8 +87,16 @@ class Decisions(unittest.TestCase):
             controls.act(self.root, dict(request))
         self.assertTrue(Path(item["path"]).exists())
         env = {k: v for k, v in os.environ.items() if k not in deletion.BOT_ENV}
-        import pwd
-        with patch.dict(os.environ, env, clear=True), patch("deletion.getpass.getuser", return_value="bamadmin"), patch.object(pwd, "getpwuid", side_effect=lambda _u: type("P", (), {"pw_name": "bamadmin"})()):
+        import contextlib as _cl
+        try:
+            import pwd
+        except ImportError:
+            pwd = None
+        with _cl.ExitStack() as _st:
+            _st.enter_context(patch.dict(os.environ, env, clear=True))
+            _st.enter_context(patch("deletion.getpass.getuser", return_value="bamadmin"))
+            if pwd is not None:
+                _st.enter_context(patch.object(pwd, "getpwuid", side_effect=lambda _u: type("P", (), {"pw_name": "bamadmin"})()))
             with self.assertRaisesRegex(ValueError, "warning"):
                 controls.act(self.root, dict(request, acknowledgements=list(reversed(deletion.WARNINGS))))
             with self.assertRaisesRegex(ValueError, "manifest-bound"):
@@ -98,7 +106,10 @@ class Decisions(unittest.TestCase):
             with patch.dict(os.environ, {"AIRFILE_BOT": "1"}):
                 with self.assertRaisesRegex(ValueError, "bots or service accounts"):
                     controls.act(self.root, dict(request))
-            with patch("deletion.getpass.getuser", return_value="www-data"), patch.object(pwd, "getpwuid", side_effect=lambda _u: type("P", (), {"pw_name": "www-data"})()):
+            with _cl.ExitStack() as _st2:
+                _st2.enter_context(patch("deletion.getpass.getuser", return_value="www-data"))
+                if pwd is not None:
+                    _st2.enter_context(patch.object(pwd, "getpwuid", side_effect=lambda _u: type("P", (), {"pw_name": "www-data"})()))
                 with self.assertRaisesRegex(ValueError, "bots or service accounts"):
                     controls.act(self.root, dict(request))
             result = controls.act(self.root, dict(request))

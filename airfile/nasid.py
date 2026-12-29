@@ -19,6 +19,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import sqlite3
 import time
 from datetime import datetime, timezone
@@ -510,6 +511,86 @@ class NasRegistry:
             item["cloud_b_allowed"] = bool(item["cloud_b_allowed"])
             out.append(item)
         return out
+
+
+def write_os_metadata(file_path: Path, nasid: str, catids: list[str]) -> dict[str, Any]:
+    """Attach NASID/CATID via OS metadata WITHOUT modifying file bytes or SHA-256.
+
+    - Linux/macOS: extended attributes `user.air.nasid` & `user.air.catids` via `os.setxattr`.
+    - Windows NTFS: Alternate Data Stream `<file>:air.json`.
+    Falls back gracefully on unsupported filesystems (e.g., exFAT/FAT32).
+    """
+    p = Path(file_path)
+    if not p.is_file():
+        raise FileNotFoundError(p)
+    payload = json.dumps({"nasid": nasid, "catids": catids}, separators=(",", ":")).encode("utf-8")
+    if hasattr(os, "setxattr"):
+        try:
+            os.setxattr(p, "user.air.nasid", nasid.encode("ascii"))
+            os.setxattr(p, "user.air.catids", ",".join(catids).encode("utf-8"))
+            return {"written": True, "method": "xattr"}
+        except OSError as exc:
+            return {"written": False, "method": "xattr", "reason": str(exc)}
+    if os.name == "nt":
+        try:
+            ads = Path(str(p) + ":air.json")
+            ads.write_bytes(payload)
+            return {"written": True, "method": "ntfs_ads"}
+        except OSError as exc:
+            return {"written": False, "method": "ntfs_ads", "reason": str(exc)}
+    return {"written": False, "method": "none", "reason": "filesystem does not support xattr/ADS"}
+
+
+def create_managed_copy_file(reg: "NasRegistry", nasid: str, source_path: Path, dest_dir: Path, *, max_path: int = MAX_MANAGED_PATH) -> dict[str, Any]:
+    """Copy an M1 original to an auto-named M2 managed copy, verify SHA-256, and record its path."""
+    found = reg.lookup(nasid)
+    if not found:
+        raise ValueError(f"Unknown NASID: {nasid!r}")
+    item = found[0]
+    src = Path(source_path)
+    if not src.is_file():
+        raise FileNotFoundError(src)
+    src_sha, _ = _sha256_file(src)
+    if src_sha != item["sha256"]:
+        raise ValueError("Source bytes do not match registered SHA-256; refusing managed copy.")
+    dst_dir = Path(dest_dir)
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    name = managed_copy_filename(item["original_filename"], item["nasid"], target_dir=dst_dir, max_path=max_path)
+    dst = dst_dir / name
+    shutil.copy2(src, dst)
+    dst_sha, _ = _sha256_file(dst)
+    if dst_sha != src_sha:
+        dst.unlink(missing_ok=True)
+        raise RuntimeError("Managed copy SHA-256 readback mismatch; copy removed.")
+    with reg.conn:
+        reg.conn.execute("UPDATE items SET managed_copy_path=? WHERE nasid=?", (str(dst), item["nasid"]))
+    return reg.lookup(item["nasid"])[0]
+
+
+def reconcile_moves(reg: "NasRegistry", nas_share: str, share_root: Path) -> dict[str, Any]:
+    """Scan a share root by SHA-256 and update moved `nas_rel_path` rows without minting duplicates."""
+    root = Path(share_root)
+    if not root.is_dir():
+        raise FileNotFoundError(root)
+    by_sha: dict[str, list[dict[str, Any]]] = {}
+    for row in reg.conn.execute("SELECT nasid, sha256, nas_rel_path FROM items WHERE nas_share=?", (nas_share,)):
+        by_sha.setdefault(row["sha256"], []).append(dict(row))
+    updated = []
+    for f in sorted(root.rglob("*")):
+        if not f.is_file() or f.name.endswith(".air.json"):
+            continue
+        rel = f.relative_to(root).as_posix()
+        digest, _ = _sha256_file(f)
+        matches = by_sha.get(digest) or []
+        if len(matches) == 1 and matches[0]["nas_rel_path"] != rel:
+            old_rel = matches[0]["nas_rel_path"]
+            with reg.conn:
+                reg.conn.execute(
+                    "UPDATE items SET nas_rel_path=?, original_filename=? WHERE nasid=?",
+                    (rel, f.name, matches[0]["nasid"]),
+                )
+            updated.append({"nasid": matches[0]["nasid"], "from": old_rel, "to": rel})
+    return {"share": nas_share, "updated": updated, "count": len(updated)}
 
 
 def main() -> int:
