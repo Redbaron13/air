@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -12,12 +14,66 @@ class BackendError(RuntimeError):
     pass
 
 
+REMOTE_CLOUD_BACKENDS = frozenset({"azure", "cf-ai-gateway"})
+_TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
+
+
+def is_local_ollama_url(url: str) -> bool:
+    """Return True only for loopback, RFC1918 private LAN, or Tailscale CGNAT HTTP(S) Ollama URLs."""
+    parsed = urllib.parse.urlparse((url or "").strip())
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower()
+    if host == "localhost":
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.is_loopback or ip.is_private or ip in _TAILSCALE_NET
+_TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
+
+
+def is_local_ollama_url(url: str) -> bool:
+    """Return True only for loopback, RFC1918 private LAN, or Tailscale CGNAT HTTP(S) Ollama URLs."""
+    parsed = urllib.parse.urlparse((url or "").strip())
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower()
+    if host == "localhost":
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.is_loopback or ip.is_private or ip in _TAILSCALE_NET
+
+
+def assert_cloud_ai_allowed(asset_meta: dict | None, *, allow_cloud_public: bool = False) -> None:
+    """Decision 7A: Fail-closed privacy gate before any remote cloud AI call."""
+    if not allow_cloud_public:
+        raise BackendError("Cloud AI requires explicit allow_cloud_public=True (default: local Ollama only).")
+    meta = asset_meta or {}
+    if meta.get("sensitivity") != "public":
+        raise BackendError("Cloud AI refused: sensitivity must be 'public'.")
+    if meta.get("cloud_b_allowed") is not True:
+        raise BackendError("Cloud AI refused: cloud_b_allowed must be True.")
+    if meta.get("clearance_status") != "cleared":
+        raise BackendError("Cloud AI refused: clearance_status must be 'cleared'.")
+    if meta.get("gps_stripped") is not True:
+        raise BackendError("Cloud AI refused: preview must have GPS/EXIF stripped first.")
+
+
 def resolve_backend() -> str:
     choice = os.environ.get("AIR_VISION_BACKEND", "").strip().lower()
     if choice == "azure":
         if not os.environ.get("AZURE_OPENAI_API_KEY"):
             raise BackendError("AIR_VISION_BACKEND=azure requires AZURE_OPENAI_API_KEY")
         return "azure"
+    if choice == "cf-ai-gateway":
+        if not os.environ.get("CF_AI_GATEWAY_URL"):
+            raise BackendError("AIR_VISION_BACKEND=cf-ai-gateway requires CF_AI_GATEWAY_URL")
+        return "cf-ai-gateway"
     if choice in {"ollama", "skip"}:
         return choice
     if os.environ.get("OLLAMA_URL"):
@@ -92,7 +148,14 @@ def _strip_telemetry(value):
     return cleaned
 
 
-def complete_json(backend: str, prompt: str, image_path: str | None = None) -> dict:
+def complete_json(
+    backend: str,
+    prompt: str,
+    image_path: str | None = None,
+    *,
+    asset_meta: dict | None = None,
+    allow_cloud_public: bool = False,
+) -> dict:
     if backend == "skip":
         return {
             "skipped": True,
@@ -103,9 +166,16 @@ def complete_json(backend: str, prompt: str, image_path: str | None = None) -> d
             "proposed": [],
         }
     if backend == "ollama":
+        ollama_url = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
+        if not is_local_ollama_url(ollama_url):
+            assert_cloud_ai_allowed(asset_meta, allow_cloud_public=allow_cloud_public)
         return sanitize_model_output(_ollama(prompt, image_path))
     if backend == "azure":
+        assert_cloud_ai_allowed(asset_meta, allow_cloud_public=allow_cloud_public)
         return sanitize_model_output(_azure(prompt, image_path))
+    if backend == "cf-ai-gateway":
+        assert_cloud_ai_allowed(asset_meta, allow_cloud_public=allow_cloud_public)
+        raise BackendError("cf-ai-gateway transport not yet wired; use local ollama.")
     raise BackendError(f"unknown vision backend: {backend}")
 
 

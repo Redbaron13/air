@@ -55,7 +55,7 @@ Kinds: `ttid` (`TT-ID`, sole pre-master ID; `media`/`TMP` deprecated for new med
 
 | Counter | Used by | Range |
 | --- | --- | --- |
-| `tt_seq` | `TT-ID` (`TT{L}{NNNN}-{VVV}{RRRRRR}-{C}`, 19 chars, natural A–Z sort) | `259,999` cap; rollover to `TT{L}{NNNNN}` at 80% |
+| `tt_seq` | `TT-ID` (`TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}`, 20 chars, fixed 5-digit, Decision 1A) | `2,599,999` cap; zero rollover |
 | `media_batch` *(deprecated)* | Legacy `TMP` crosswalk only | A0001 to x9999 |
 | `media_training_batch` | Y and Z test batches (same shape/length, reusable/discardable) | 39,996 |
 | `media_global_seq` *(deprecated)* | Legacy `TMP` crosswalk only | 1 to 2,599,974 |

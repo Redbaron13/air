@@ -86,7 +86,7 @@ The full SQL is in [[22 Identifier Database Design.sql]] (same folder; open it a
 | location_id, shoot_id | `ids.place`, `priv.place_geo`, `ids.shoot` | uppercase Dec 11 codes (`[A-Z][0-9][A-Z][0-9]`, `[0-9][A-Z][0-9][A-Z]`, `[0-9][A-Z]{2}[0-9]`), self-merge blocked; private street address & GPS isolated in `priv.place_geo`; `ids.shoot` tracks `capture_utc`, `tz_offset_min`, `time_source` |
 | Website PPID (merged) | `ids.website_ppid` | `project`, `loc_code`, `shoot_code`, `role` (`V/S/P/M/B/A/T/E`; `B`=Before, `A`=After), 6-digit `seq` (`1–999999`), `frame_no`/`clip_no`, unified `rendition`, publishing-gate CHECK (`live_on_site`), `UNIQUE NULLS NOT DISTINCT (seq, frame_no, clip_no, rendition)` |
 | Website slots | `ids.site_slot`, `ids.site_slot_assignment` | agreed Uni-style slot ID list mapped to PPID with gallery `position` |
-| TT-ID (pipeline tracking) | `ids.tt_item` | `TT{L}{NNNN}-{VVV}{RRRRRR}-{C}` (19 chars, ISO 7064 Mod 37,36); `seq_val`, `seq_letter`, `version_id` FK, `random_part`, `check_char`, `classification`, `mission_set_id`, `family_root_uid`, `parent_tt_uid` DAG, strict `relation_label` (`D###`/`V###`) confirmation CHECK |
+| TT-ID (pipeline tracking) | `ids.tt_item` | `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}` (20 chars, fixed 5-digit, Decision 1A, ISO 7064 Mod 37,36); `seq_val` (`1..2,599,999`), `seq_letter`, `version_id` FK, `random_part`, `check_char`, `classification`, `mission_set_id`, `family_root_uid`, `parent_tt_uid` DAG, strict `relation_label` (`D###`/`V###`) confirmation CHECK |
 | Legacy TMP *(deprecated)* | `ids.tmp_id` | retained read-only for legacy crosswalks; not minted for new media in `v1.0.0-rc` |
 | job_id | `ids.job` | `job_id` unique, optional `client_code` FK to `ids.client` |
 | WEBID *(internal-only)* | `ids.webid` | job link; never shown in client deliveries or public website URLs |
@@ -94,7 +94,7 @@ The full SQL is in [[22 Identifier Database Design.sql]] (same folder; open it a
 | IVID | `ids.ivid` | `webid_uid`, `iv_code` (`IV00–IV99`), `timestamp_ms`, `frame_number` |
 | Clients & deliveries | `ids.client`, `ids.delivery_set`, `ids.client_delivery` | confirmed 5-char Crockford `client_code` (`CLIENT5`), internal `delivery_set` (`<job>_D<NN>`), external `client_delivery` (`{CLIENT5}-[{JOB}-]{DELIV4}[-S{NN}]_{SEQ}.{ext}`, 5-digit pad, `DELIV4` unique per client) |
 | Paperless ASN | `ids.asn_reservation` | `reserved`, `bound`, `void` (Dec 11 Option A; bound requires `bound_at` + `first_sha256`) |
-| DOCID and versions | `ids.document`, `ids.document_version` | unique ASN; `sha256` (original) + `pdfa_sha256` (OCR'd PDF/A / Paperless `archive_checksum`); 18-status `CHECK` enum; partial unique index enforcing at most one `is_final` |
+| DOCID and versions | `ids.document`, `ids.document_version` | unique ASN; `sha256` (original) + `pdfa_sha256` (OCR'd PDF/A / Paperless `archive_checksum`); 19-status `CHECK` enum (incl. `'GRADED'`, Decision 3A); partial unique index enforcing at most one `is_final` |
 | ORQ, OPR *(isolated)* | `opra.request`, `opra.production` | moved completely out of `ids` into `opra` schema so `id_reader` cannot infer existence or status; one OPR per received production (N2) |
 | ARC | `ids.archive`, `ids.archive_member` | sealed manifest SHA-256 + members linked |
 | CKO | `ids.checkout` | `open`, `returned`, `stale` (30 days) |
@@ -112,7 +112,7 @@ The full SQL is in [[22 Identifier Database Design.sql]] (same folder; open it a
 
 ### 4.2 Counters and sequences
 
-- Sequential families use `ids.counter` (with `mint_locked` restore-safety flag): `tt_seq` (`TT{L}{NNNN}` through `Z9999` = 259,999, rollover to `TT{L}{NNNNN}` at 80% warning), `ppid_seq` (6-digit `000001–999999`), `record_asn`, `arc_seq_YYYY`, `orq_seq_YYYY`, `opr_seq_YYYY`, delivery numbers. (`TMP` counters are frozen/legacy only.)
+- Sequential families use `ids.counter` (with `mint_locked` restore-safety flag): `tt_seq` (Decision 1A fixed 5-digit `TT{L}{NNNNN}` through `Z99999` = 2,599,999, zero rollover), `ppid_seq` (6-digit `000001–999999`), `record_asn`, `arc_seq_YYYY`, `orq_seq_YYYY`, `opr_seq_YYYY`, delivery numbers. (`TMP` counters are frozen/legacy only.)
 - Random families (`WEBID`, `CKO`, `CLIENT5`, `DELIV4`, and the random 6-char tail of `TT-ID`) use unique constraints and redraw on clash. Check characters use **ISO 7064 Mod 37,36** (`0–9A–Z`, 100% single-char error detection).
 - UUIDv7 families (IntakeTag, `run_id`, internal row keys) need no counter and can be made anywhere.
 - After any restore, minting stays locked (`mint_locked = true`) until every counter is verified past the highest issued ID [K].
@@ -209,7 +209,7 @@ Rules:
 ## 9. Automation and server redundancy [P]
 
 ### 9.1 Design
-- **ID service:** a small server program that runs the `bamid` logic and exposes the API. Primary on the Hetzner server [P], standby on bamnas or a second Hetzner instance.
+- **ID service (Decision 2B — LAN-first):** a small server program running `bamid` logic behind `sync.writer_lease` (`fencing_epoch`). **PRIMARY on HP Proxmox VM 102** (`hp-vm102-primary`), **Standby #1 on Hetzner** (`hetzner-standby-1`), **Standby #2 on `bamnas`** (`bamnas-standby-2`).
 - **Single writer:** only the `id_service` database role can insert IDs. Devices send requests; they do not write IDs directly, except offline within reserved blocks, which the service confirms on sync.
 - **Queue:** requests (new file, website PPID request, review result) go into `sync.job_queue`; workers process them in order; retries are safe because of `request_id` idempotency keys.
 - **Scheduled jobs:** intake scan, hash and duplicate check, candidate lists, exports, dumps, counter checks, stale check-outs.
@@ -239,7 +239,7 @@ Myra stays in charge as owner and approver: she reviews exceptions, approves QC 
 - **Cloud master:** Neon Postgres (separate database from website tables; nightly dumps to NAS + Backblaze B2 with ≥60–90 day object lock).
 - **PPID issuing for Myra:** Approved — `id_service` may issue merged website PPIDs on Myra's behalf.
 - **TT-ID format, check & issuer:** `TT{L}{NNNN}-{VVV}{RRRRRR}-{C}` (19 chars, ISO 7064 Mod 37,36, opaque 3-char Crockford `VVV`), issued by `id_service`; `D###`/`V###` stored in `ids.tt_item.relation_label` column (not ID suffix) with `parent_tt_uid` branching DAG.
-- **ID service placement:** Primary on Hetzner, standby on `bamnas`, fenced by `sync.writer_lease` (`fencing_epoch`).
+- **ID service placement (Decision 2B):** Primary on HP Proxmox VM 102, Standby #1 on Hetzner, Standby #2 on `bamnas`, fenced by `sync.writer_lease` (`fencing_epoch`).
 - **Offline issuing:** Intake/hashes/notes freely; sequential IDs offline only from non-overlapping `sync.sequence_block` ranges; random IDs offline only as `provisional` until cloud confirmation.
 
 *(Still open before production cutover:)*

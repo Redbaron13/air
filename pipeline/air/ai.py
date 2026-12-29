@@ -61,6 +61,7 @@ def exif(root: Path) -> dict:
             angle = drone_angle(measured.get("gimbal_pitch"))
             band = altitude_band(measured.get("altitude_m"))
             if kind == "asset":
+                resolved_capture = measured.get("captured_at") or _asset_captured(journal, target_id)
                 journal.update_asset(
                     target_id,
                     latitude=measured.get("latitude"),
@@ -68,8 +69,8 @@ def exif(root: Path) -> dict:
                     altitude_m=measured.get("altitude_m"),
                     gimbal_pitch=measured.get("gimbal_pitch"),
                     shot_characteristic=angle,
-                    captured_at=measured.get("captured_at") or _asset_captured(journal, target_id),
-                    workflow_state="EXIF_READY",
+                    captured_at=resolved_capture,
+                    workflow_state="EXIF_READY" if resolved_capture else "NEEDS_TIMESTAMP_REVIEW",
                 )
             _assign_locked(journal, target_id, angle)
             _assign_locked(journal, target_id, _altitude_tag(band))
@@ -133,18 +134,31 @@ def read_exif(path: Path) -> dict:
         "longitude": longitude,
         "altitude_m": _float_or_none(payload.get("RelativeAltitude") or payload.get("GPSAltitude")),
         "gimbal_pitch": _float_or_none(payload.get("GimbalPitchDegree")),
-        "captured_at": _normalize_exif_time(payload.get("DateTimeOriginal") or payload.get("CreateDate")),
+        "captured_at": _normalize_exif_time(
+            payload.get("DateTimeOriginal"),
+            offset_raw=payload.get("OffsetTimeOriginal"),
+        ),
         "status": "read",
     }
 
 
-def _normalize_exif_time(value):
+def _normalize_exif_time(value, *, offset_raw: str | None = None):
+    """Normalize EXIF DateTimeOriginal ONLY when a verified timezone offset is present."""
     if not isinstance(value, str) or len(value) < 19:
         return None
     text = value.strip()
     if text[4] == ":" and text[7] == ":":
         text = f"{text[:4]}-{text[5:7]}-{text[8:]}"
-    return text.replace(" ", "T", 1)[:19]
+    text = text.replace(" ", "T", 1)
+    base = text[:19]
+    suffix = text[19:].strip()
+    if not suffix and isinstance(offset_raw, str):
+        suffix = offset_raw.strip()
+    if suffix == "Z":
+        return f"{base}+00:00"
+    if len(suffix) == 6 and suffix[0] in "+-" and suffix[3] == ":":
+        return f"{base}{suffix}"
+    return None
 
 
 def _float_or_none(value):
@@ -157,16 +171,35 @@ def _float_or_none(value):
     return number
 
 
-def describe(root: Path) -> dict:
-    return _per_item(root, "describe")
+def _asset_cloud_meta(journal: Journal, target_id: str, scope: str) -> dict:
+    """Build fail-closed cloud-clearance metadata dict for an asset or keyframe."""
+    temp_id = target_id
+    if scope == "frame":
+        kf = journal.conn.execute("SELECT parent_temp_id FROM keyframes WHERE keyframe_id = ?", (target_id,)).fetchone()
+        temp_id = kf["parent_temp_id"] if kf else target_id
+    row = journal.conn.execute("SELECT * FROM assets WHERE temp_id = ?", (temp_id,)).fetchone()
+    if not row:
+        return {}
+    keys = set(row.keys())
+    meta = {
+        "sensitivity": row["sensitivity"] if "sensitivity" in keys else ("public" if row["rights_status"] == "cleared" else "unclassified"),
+        "cloud_b_allowed": bool(row["cloud_b_allowed"]) if "cloud_b_allowed" in keys else (row["rights_status"] == "cleared" and row["approval_state"] == "APPROVED"),
+        "clearance_status": row["rights_status"] if "rights_status" in keys else None,
+        "gps_stripped": bool(row["gps_stripped"]) if "gps_stripped" in keys else False,
+    }
+    return meta
 
 
-def reason(root: Path) -> dict:
-    return _per_item(root, "reason")
+def describe(root: Path, *, allow_cloud_public: bool = False) -> dict:
+    return _per_item(root, "describe", allow_cloud_public=allow_cloud_public)
 
 
-def validate(root: Path) -> dict:
-    return _per_item(root, "validate")
+def reason(root: Path, *, allow_cloud_public: bool = False) -> dict:
+    return _per_item(root, "reason", allow_cloud_public=allow_cloud_public)
+
+
+def validate(root: Path, *, allow_cloud_public: bool = False) -> dict:
+    return _per_item(root, "validate", allow_cloud_public=allow_cloud_public)
 
 
 def split_model_tags(catalog: list[dict], requested: list, proposed: list | None = None) -> tuple[list[str], list[str]]:
@@ -203,19 +236,20 @@ def _targets(journal: Journal) -> list[tuple[str, str, str | None, str]]:
     return found
 
 
-def _per_item(root: Path, stage: str) -> dict:
+def _per_item(root: Path, stage: str, *, allow_cloud_public: bool = False) -> dict:
     backend = resolve_backend()
     journal = _open(root)
     count = 0
     try:
         catalog = journal.tag_catalog()
         for target_id, scope, path, kind in _targets(journal):
+            meta = _asset_cloud_meta(journal, target_id, scope)
             if stage == "describe":
-                payload = _describe_one(journal, backend, target_id, scope, kind, path)
+                payload = _describe_one(journal, backend, target_id, scope, kind, path, asset_meta=meta, allow_cloud_public=allow_cloud_public)
             elif stage == "reason":
-                payload = _reason_one(journal, backend, target_id, scope, kind, catalog, path)
+                payload = _reason_one(journal, backend, target_id, scope, kind, catalog, path, asset_meta=meta, allow_cloud_public=allow_cloud_public)
             else:
-                payload = _validate_one(journal, backend, target_id, scope, kind, path)
+                payload = _validate_one(journal, backend, target_id, scope, kind, path, asset_meta=meta, allow_cloud_public=allow_cloud_public)
             journal.add_pass(target_id, scope, stage, backend, payload)
             if scope in {"still", "view"} and stage == "validate":
                 _apply_validation(journal, target_id, payload)
@@ -225,7 +259,7 @@ def _per_item(root: Path, stage: str) -> dict:
     return {stage: count, "backend": backend}
 
 
-def _describe_one(journal: Journal, backend: str, target_id: str, scope: str, kind: str, path: str | None) -> dict:
+def _describe_one(journal: Journal, backend: str, target_id: str, scope: str, kind: str, path: str | None, *, asset_meta: dict | None = None, allow_cloud_public: bool = False) -> dict:
     note = "Vision backend skipped. No description was generated."
     model = None
     description = None
@@ -238,7 +272,7 @@ def _describe_one(journal: Journal, backend: str, target_id: str, scope: str, ki
             "Do not include latitude, longitude, capture time, gimbal pitch, or a shot characteristic. "
             f"Media kind: {kind}."
         )
-        model = sanitize_model_output(complete_json(backend, prompt, path))
+        model = sanitize_model_output(complete_json(backend, prompt, path, asset_meta=asset_meta, allow_cloud_public=allow_cloud_public))
         description = _model_text(model, "description")
         alt_text = _clip(_model_text(model, "alt_text"), ALT_TEXT_LIMIT)
     return _file_record(
@@ -261,6 +295,9 @@ def _reason_one(
     kind: str,
     catalog: list[dict],
     path: str | None,
+    *,
+    asset_meta: dict | None = None,
+    allow_cloud_public: bool = False,
 ) -> dict:
     prior = _describe_payload(journal, target_id, scope)
     prior_data = _payload_dict(prior)
@@ -278,7 +315,7 @@ def _reason_one(
             "Do not shorten a tag into a coarse service slug. "
             f"Catalog: {names}. Prior description JSON: {prior or 'none'}."
         )
-        model = sanitize_model_output(complete_json(backend, prompt, path))
+        model = sanitize_model_output(complete_json(backend, prompt, path, asset_meta=asset_meta, allow_cloud_public=allow_cloud_public))
         requested = model.get("tags")
         if not isinstance(requested, list):
             nested = model.get("content") if isinstance(model.get("content"), dict) else {}
@@ -321,7 +358,7 @@ def _describe_payload(journal: Journal, target_id: str, scope: str) -> str | Non
     return described[-1]["payload_json"]
 
 
-def _validate_one(journal: Journal, backend: str, target_id: str, scope: str, kind: str, path: str | None) -> dict:
+def _validate_one(journal: Journal, backend: str, target_id: str, scope: str, kind: str, path: str | None, *, asset_meta: dict | None = None, allow_cloud_public: bool = False) -> dict:
     prior = _describe_payload(journal, target_id, scope)
     prior_data = _payload_dict(prior)
     note = "Vision backend skipped."
@@ -336,7 +373,7 @@ def _validate_one(journal: Journal, backend: str, target_id: str, scope: str, ki
             "Do not include GPS, capture time, or gimbal pitch. "
             f"Prior description JSON: {prior or 'none'}."
         )
-        result = sanitize_model_output(complete_json(backend, prompt, path))
+        result = sanitize_model_output(complete_json(backend, prompt, path, asset_meta=asset_meta, allow_cloud_public=allow_cloud_public))
         score = _clamp_unit(result.get("agreement_score"))
         alt_text = _clip(_model_text(result, "alt_text"), ALT_TEXT_LIMIT)
         reasoning = _model_text(result, "reasoning")
@@ -386,7 +423,7 @@ def _state_for(journal: Journal, temp_id: str, score: float, alt: str | None) ->
     return "AUTO_ACCEPTED"
 
 
-def synthesize_video(root: Path) -> dict:
+def synthesize_video(root: Path, *, allow_cloud_public: bool = False) -> dict:
     backend = resolve_backend()
     journal = _open(root)
     written = 0
@@ -412,7 +449,7 @@ def synthesize_video(root: Path) -> dict:
                 )
             if missing:
                 continue
-            summary = _combined_summary(backend, "video", parts)
+            summary = _combined_summary(backend, "video", parts, asset_meta=_asset_cloud_meta(journal, asset["temp_id"], "video"), allow_cloud_public=allow_cloud_public)
             payload = _combined_record(journal, asset["temp_id"], "video", "video", parts, summary, backend)
             journal.add_pass(asset["temp_id"], "video", "synthesize", backend, payload)
             journal.update_asset(asset["temp_id"], workflow_state="SYNTHESIZED")
@@ -422,7 +459,7 @@ def synthesize_video(root: Path) -> dict:
     return {"video_sets": written, "backend": backend}
 
 
-def synthesize_model(root: Path) -> dict:
+def synthesize_model(root: Path, *, allow_cloud_public: bool = False) -> dict:
     backend = resolve_backend()
     journal = _open(root)
     written = 0
@@ -452,7 +489,14 @@ def synthesize_model(root: Path) -> dict:
                 )
             if missing or len(parts) < 2:
                 continue
-            summary = _combined_summary(backend, "model", parts)
+            member_metas = [_asset_cloud_meta(journal, member["temp_id"], "still") for member in members]
+            set_meta = {
+                "sensitivity": "public" if member_metas and all(m.get("sensitivity") == "public" for m in member_metas) else "unclassified",
+                "cloud_b_allowed": bool(member_metas) and all(m.get("cloud_b_allowed") is True for m in member_metas),
+                "clearance_status": "cleared" if member_metas and all(m.get("clearance_status") == "cleared" for m in member_metas) else "unchecked",
+                "gps_stripped": bool(member_metas) and all(m.get("gps_stripped") is True for m in member_metas),
+            }
+            summary = _combined_summary(backend, "model", parts, asset_meta=set_meta, allow_cloud_public=allow_cloud_public)
             payload = _combined_record(journal, item["set_id"], "model_set", "model3d", parts, summary, backend)
             journal.add_pass(item["set_id"], "model_set", "synthesize", backend, payload)
             written += 1
@@ -461,7 +505,7 @@ def synthesize_model(root: Path) -> dict:
     return {"model_sets": written, "backend": backend}
 
 
-def _combined_summary(backend: str, kind: str, parts: list[dict]) -> str:
+def _combined_summary(backend: str, kind: str, parts: list[dict], *, asset_meta: dict | None = None, allow_cloud_public: bool = False) -> str:
     if backend == "skip":
         return f"Combined {len(parts)} {kind} parts. Vision backend skipped. Individual records were kept."
     result = complete_json(
@@ -470,6 +514,8 @@ def _combined_summary(backend: str, kind: str, parts: list[dict]) -> str:
         "Do not include GPS, capture time, or gimbal pitch. Do not drop the individual parts. "
         f"Kind: {kind}. Parts: {json.dumps(parts)[:4000]}",
         None,
+        asset_meta=asset_meta,
+        allow_cloud_public=allow_cloud_public,
     )
     return str(result.get("summary") or result.get("note") or "Combined read recorded.")
 

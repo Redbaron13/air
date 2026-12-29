@@ -386,7 +386,7 @@ class ReviewFixTests(unittest.TestCase):
         journal.close()
         calls = []
 
-        def fake(backend, prompt, image_path=None):
+        def fake(backend, prompt, image_path=None, **_kwargs):
             calls.append((backend, prompt, image_path))
             return {"tags": [], "proposed": [], "agreement_score": 0.2, "alt_text": "roof"}
 

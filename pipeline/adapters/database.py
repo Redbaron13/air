@@ -64,6 +64,27 @@ def _postgres_url(url: str) -> bool:
     return url.startswith("postgresql://") or url.startswith("postgres://")
 
 
+VALID_DB_ENVS = frozenset({"", "prod", "dev"})
+
+
+def _resolve_neon_selection(env, *, target_env: str | None = None) -> tuple[str | None, str]:
+    """Resolve Neon 26-table pipeline URL & env var with strict AIR_DB_ENV validation."""
+    mode = (target_env if target_env is not None else (env.get("AIR_DB_ENV") or "")).strip().lower()
+    if mode not in VALID_DB_ENVS:
+        raise ValueError(f"Invalid AIR_DB_ENV/target_env {mode!r}; expected 'prod', 'dev', or unset.")
+    if mode == "prod":
+        candidates = ("DATABASE_URL_BAM_PIPELINE", "NEON_DATABASE_URL")
+    elif mode == "dev":
+        candidates = ("DATABASE_URL_BAM_PIPELINE_DEV",)
+    else:
+        candidates = ("DATABASE_URL_BAM_PIPELINE", "NEON_DATABASE_URL", "DATABASE_URL_BAM_PIPELINE_DEV")
+    for var in candidates:
+        val = env.get(var) or None
+        if val:
+            return val, var
+    return None, candidates[0]
+
+
 def select_database(environ=None) -> DatabaseSelection:
     env = _environ(environ)
     provider = (env.get("AIR_DATABASE_PROVIDER") or "").strip().lower()
@@ -73,18 +94,28 @@ def select_database(environ=None) -> DatabaseSelection:
         return DatabaseSelection("sqlite", "sqlite", env.get("AIR_SQLITE_PATH") or None, "AIR_SQLITE_PATH")
     if provider not in POSTGRES_PROVIDERS:
         raise ValueError("AIR_DATABASE_PROVIDER must be sqlite, postgres, supabase, neon, or cloudsql.")
-    env_var = POSTGRES_PROVIDERS[provider]
-    url = env.get(env_var) or None
+    if provider == "neon":
+        url, env_var = _resolve_neon_selection(env)
+    else:
+        env_var = POSTGRES_PROVIDERS[provider]
+        url = env.get(env_var) or None
     if url and not _postgres_url(url):
         raise ValueError(f"{env_var} must be a postgresql:// or postgres:// connection string.")
     return DatabaseSelection(provider, "postgres", url, env_var)
 
 
-def resolve_sync_url(*, neon: bool, environ=None) -> str | None:
-    """URL for the existing journal sync. An explicit Neon sync keeps its flag."""
+def resolve_sync_url(*, neon: bool, target_env: str | None = None, environ=None) -> str | None:
+    """URL for the 26-table media-analysis journal sync.
+
+    Never falls back to ``DATABASE_URL_BAM_REGISTRY`` (48-table ID authority DB).
+    Rejects unrecognized non-empty ``target_env`` / ``AIR_DB_ENV`` values.
+    """
     env = _environ(environ)
     if neon:
-        return env.get("NEON_DATABASE_URL") or None
+        url, env_var = _resolve_neon_selection(env, target_env=target_env)
+        if url and not _postgres_url(url):
+            raise ValueError(f"{env_var} must be a postgresql:// or postgres:// connection string.")
+        return url
     selected = select_database(env)
     if selected.dialect != "postgres":
         return None

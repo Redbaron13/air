@@ -50,11 +50,12 @@ def main(argv: list[str] | None = None) -> int:
     ai_parser = sub.add_parser("ai")
     ai_sub = ai_parser.add_subparsers(dest="ai_command", required=True)
     ai_sub.add_parser("exif")
-    ai_sub.add_parser("describe")
-    ai_sub.add_parser("reason")
-    ai_sub.add_parser("validate")
+    for _stage in ("describe", "reason", "validate"):
+        _p = ai_sub.add_parser(_stage)
+        _p.add_argument("--allow-cloud-public", action="store_true")
     synth = ai_sub.add_parser("synthesize")
     synth.add_argument("kind", choices=("video", "model"))
+    synth.add_argument("--allow-cloud-public", action="store_true")
 
     review_parser = sub.add_parser("review")
     review_sub = review_parser.add_subparsers(dest="review_command", required=True)
@@ -120,15 +121,15 @@ def _dispatch(root: Path, args) -> dict:
     if args.command == "ai" and args.ai_command == "exif":
         return ai.exif(root)
     if args.command == "ai" and args.ai_command == "describe":
-        return ai.describe(root)
+        return ai.describe(root, allow_cloud_public=args.allow_cloud_public)
     if args.command == "ai" and args.ai_command == "reason":
-        return ai.reason(root)
+        return ai.reason(root, allow_cloud_public=args.allow_cloud_public)
     if args.command == "ai" and args.ai_command == "validate":
-        return ai.validate(root)
+        return ai.validate(root, allow_cloud_public=args.allow_cloud_public)
     if args.command == "ai" and args.ai_command == "synthesize":
         if args.kind == "video":
-            return ai.synthesize_video(root)
-        return ai.synthesize_model(root)
+            return ai.synthesize_video(root, allow_cloud_public=args.allow_cloud_public)
+        return ai.synthesize_model(root, allow_cloud_public=args.allow_cloud_public)
     if args.command == "review" and args.review_command == "tag":
         characteristics = {}
         for item in args.characteristic:

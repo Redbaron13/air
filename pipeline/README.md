@@ -64,7 +64,7 @@ python3 -m pipeline.air --library library <command>
 | `prep init` | folders and `tempID.db` | local disk |
 | `prep scan` | temp ids, duplicates, keyframes, originals | local disk, `ffmpeg` for video frames |
 | `sync` | Postgres when `DATABASE_URL` is set | nothing when the URL is unset |
-| `sync --neon` | Neon when `NEON_DATABASE_URL` is set | nothing when the URL is unset |
+| `sync --neon` | Neon when `DATABASE_URL_BAM_PIPELINE` / `_DEV` / `NEON_DATABASE_URL` is set (respects `AIR_DB_ENV=prod\|dev`; never uses `DATABASE_URL_BAM_REGISTRY`) | nothing when unset |
 | `ai exif` | pitch, GPS, locked shot tags | `exiftool` for values; otherwise records an empty read |
 | `ai describe` | one description per still, keyframe, or 3D file | vision backend below |
 | `ai reason` | catalog tags and unsaved proposals | vision backend below |

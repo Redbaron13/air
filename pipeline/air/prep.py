@@ -9,7 +9,8 @@ from datetime import datetime
 from pathlib import Path
 
 from pipeline.air.identity import build_keyframe_id, build_temp_id, parse_temp_id, unique4
-from pipeline.air.pp_ids import build_pp_id
+from datetime import timezone
+from pipeline.air._v1_ids_loader import load_v1_ids
 from pipeline.air.journal import Journal
 from pipeline.air.paths import ensure_folders, journal_path
 from pipeline.air.tags import load_presets
@@ -159,6 +160,50 @@ def _store_original(root: Path, source: Path, digest: str) -> Path:
     return dest
 
 
+def _parse_tz_offset(raw: str | None):
+    """Parse EXIF OffsetTimeOriginal (±HH:MM or Z) into a tzinfo, or None if invalid/missing."""
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if text == "Z":
+        return timezone.utc
+    if len(text) == 6 and text[0] in "+-" and text[3] == ":":
+        try:
+            hours = int(text[1:3])
+            minutes = int(text[4:6])
+            if 0 <= hours <= 14 and 0 <= minutes < 60:
+                from datetime import timedelta
+                sign = 1 if text[0] == "+" else -1
+                return timezone(sign * timedelta(hours=hours, minutes=minutes))
+        except ValueError:
+            return None
+    return None
+
+
+def _read_capture_timestamp(source: Path, kind: str) -> tuple[datetime | None, str]:
+    """Read EXIF DateTimeOriginal (Exif sub-IFD 0x8769 ONLY) + OffsetTimeOriginal.
+
+    Never uses tag 306 (Image DateTime / edit timestamp) and never substitutes file mtime.
+    Returns (utc_aware_datetime_or_none, time_source).
+    """
+    if kind == "still":
+        try:
+            from PIL import Image
+            with Image.open(source) as im:
+                exif_ifd = im.getexif().get_ifd(0x8769)
+                raw = exif_ifd.get(36867)  # DateTimeOriginal
+                offset_raw = exif_ifd.get(36881)  # OffsetTimeOriginal
+            if isinstance(raw, str) and raw.strip():
+                naive = datetime.strptime(raw.strip()[:19], "%Y:%m:%d %H:%M:%S")
+                tz = _parse_tz_offset(offset_raw)
+                if tz is None:
+                    return None, "exif_missing_tz"
+                return naive.replace(tzinfo=tz).astimezone(timezone.utc), "exif_dto_with_tz"
+        except Exception:
+            return None, "unknown"
+    return None, "unknown"
+
+
 def scan(root: Path) -> dict:
     journal = init_library(root)
     input_root = root / "input"
@@ -198,9 +243,10 @@ def scan(root: Path) -> dict:
             )
             counts["duplicates"] += 1
             continue
-        captured = datetime.fromtimestamp(source.stat().st_mtime).replace(microsecond=0)
+        captured, time_source = _read_capture_timestamp(source, kind)
         token = unique4(digest, journal.taken_uniques())
-        temp_id = build_temp_id(kind, token, captured, subfolder, sequence)
+        # temp_id is strictly an internal handle; downstream IDs use verified assets.captured_at.
+        temp_id = build_temp_id(kind, token, captured or datetime(1970, 1, 1), subfolder, sequence)
         original_store = _store_original(root, source, digest)
         resize_path = None
         if kind == "still":
@@ -209,7 +255,10 @@ def scan(root: Path) -> dict:
         staged = _stage_name(root, temp_id, source.suffix.lower())
         shutil.copy2(source, staged)
         skip_reason = None if kind == "video" else "keyframes apply to video only"
-        pp_id = build_pp_id(kind, project=subfolder, shoot=captured.strftime("%y%m%d"), seq=sequence, sha256=digest, unique=token)
+        # Decision 1A/8A: local prep marks TT-ID provisional until reconciled with id_service / sequence_block.
+        tt_seq = len(journal.assets()) + 1
+        tt_id = load_v1_ids().mint_tt_id(tt_seq, "001")
+        pp_id = None  # Merged 6-digit Website PPID is issued later via id_service.
         journal.insert_asset(
             {
                 "temp_id": temp_id,
@@ -221,8 +270,8 @@ def scan(root: Path) -> dict:
                 "byte_size": source.stat().st_size,
                 "subfolder": subfolder,
                 "sequence": sequence,
-                "captured_at": captured.isoformat(timespec="seconds"),
-                "workflow_state": "INGESTED",
+                "captured_at": captured.isoformat(timespec="seconds") if captured else None,
+                "workflow_state": "INGESTED" if captured else "NEEDS_TIMESTAMP_REVIEW",
                 "skip_reason": skip_reason,
                 "resize_path": str(resize_path) if resize_path else None,
                 "staging_path": str(staged),
@@ -231,24 +280,31 @@ def scan(root: Path) -> dict:
         )
         journal.add_history(temp_id, source.name, staged.name)
         journal.register_identifier(
-            pp_id,
-            "pp_id",
-            pp_id,
+            tt_id,
+            "tt_id",
+            tt_id,
             temp_id=temp_id,
             sha256=digest,
-            metadata={"original_name": source.name, "media_kind": kind, "subfolder": subfolder},
+            metadata={
+                "original_name": source.name,
+                "media_kind": kind,
+                "subfolder": subfolder,
+                "time_source": time_source,
+                "status": "provisional",
+                "sequence_source": "local_journal_provisional",
+            },
         )
         journal.register_identifier(
             temp_id,
             "temp_id",
-            pp_id,
+            tt_id,
             temp_id=temp_id,
             sha256=digest,
-            metadata={"original_name": source.name, "media_kind": kind},
+            metadata={"original_name": source.name, "media_kind": kind, "status": "provisional"},
         )
         counts["assets"] += 1
         if kind == "video":
-            counts["keyframes"] += _write_keyframes(journal, root, source, temp_id, pp_id)
+            counts["keyframes"] += _write_keyframes(journal, root, source, temp_id, tt_id)
     repo_file = journal.export_identifier_repository(root)
     summary = {**counts, "journal": str(journal.path), "identifier_repository": str(repo_file)}
     journal.close()

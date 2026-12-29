@@ -125,18 +125,22 @@ class PpIdsAndR2DatabaseTests(unittest.TestCase):
             repo_file = Path(res["identifier_repository"])
             self.assertTrue(repo_file.is_file())
             repo_data = json.loads(repo_file.read_text(encoding="utf-8"))
-            self.assertEqual(repo_data["pp_prefix"], "PP")
+            from airfile.v1_ids import validate_tt_id
             kinds = {row["id_kind"] for row in repo_data["identifiers"]}
-            self.assertIn("pp_id", kinds)
+            self.assertIn("tt_id", kinds)
+            self.assertNotIn("pp_id", kinds)
             self.assertIn("temp_id", kinds)
-            pp_rows = [row for row in repo_data["identifiers"] if row["id_kind"] == "pp_id"]
-            self.assertTrue(all(r["id_value"].startswith("PP-") for r in pp_rows))
+            tt_rows = [row for row in repo_data["identifiers"] if row["id_kind"] == "tt_id"]
+            self.assertTrue(all(len(r["id_value"]) == 20 and validate_tt_id(r["id_value"]) for r in tt_rows))
 
             journal = Journal(journal_path(root))
             asset = journal.assets()[0]
-            self.assertTrue(asset["pp_id"].startswith("PP-"))
+            self.assertIsNone(asset["pp_id"])
+            self.assertIsNone(asset["captured_at"])
+            self.assertEqual(asset["workflow_state"], "NEEDS_TIMESTAMP_REVIEW")
             journal.update_asset(
                 asset["temp_id"],
+                captured_at="2026-12-11T15:00:00Z",
                 latitude=40.76,
                 longitude=-74.21,
                 alt_text="Roof inspection",
@@ -153,7 +157,7 @@ class PpIdsAndR2DatabaseTests(unittest.TestCase):
             try:
                 all_ids = journal.identifiers()
                 id_kinds = {row["id_kind"] for row in all_ids}
-                self.assertTrue({"pp_id", "temp_id", "location_id", "place_code", "shoot_code", "compiled_id", "copy_id"} <= id_kinds)
+                self.assertTrue({"tt_id", "temp_id", "location_id", "place_code", "shoot_code", "compiled_id", "copy_id"} <= id_kinds)
                 journal.export_identifier_repository(root)
             finally:
                 journal.close()

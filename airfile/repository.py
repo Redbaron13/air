@@ -71,16 +71,26 @@ def verify(root, receipt):
 
 
 def export_identifiers(root):
-    """Persist all AIRFILE identifiers with PP- pre-pipeline permanent links into a repository JSON."""
+    """Persist all active AIRFILE identifiers into a repository JSON.
+
+    v1.0.0-rc / N15 (Dec 21, 2026): PR #17 ``PP-`` link labels on AIRFILE
+    codes (e.g. ``PP-DOC-0000001-A``) are explicitly retired to the read-only
+    ``expired`` schema and are no longer emitted here.
+    """
     out = Path(root) / "identifier-repository.json"
     records = []
     with contextlib.closing(db(root)) as c:
         for row in c.execute("SELECT token, kind, code FROM issued ORDER BY rowid").fetchall():
-            records.append({"id_value": row["code"], "id_kind": row["kind"], "pp_id": "PP-" + row["code"], "token": row["token"]})
+            records.append({"id_value": row["code"], "id_kind": row["kind"], "status": "active", "token": row["token"]})
         for row in c.execute("SELECT token, asn, doc, status, first_hash FROM labels ORDER BY asn").fetchall():
-            records.append({"id_value": row["doc"], "id_kind": "label", "pp_id": "PP-" + row["doc"], "asn": row["asn"], "status": row["status"], "sha256": row["first_hash"]})
+            records.append({"id_value": row["doc"], "id_kind": "label", "asn": row["asn"], "status": row["status"], "sha256": row["first_hash"]})
         for row in c.execute("SELECT hash, training, tmp, batch FROM media_ids ORDER BY rowid").fetchall():
-            records.append({"id_value": row["tmp"], "id_kind": "tmp_training" if row["training"] else "tmp", "pp_id": "PP-" + row["tmp"], "sha256": row["hash"], "batch": row["batch"]})
-    payload = {"schema": "airfile-identifier-repository/v1", "pp_prefix": "PP", "count": len(records), "identifiers": records}
+            records.append({"id_value": row["tmp"], "id_kind": "tmp_training" if row["training"] else "tmp", "status": "legacy_crosswalk", "sha256": row["hash"], "batch": row["batch"]})
+    payload = {
+        "schema": "airfile-identifier-repository/v2",
+        "retired_pr17_pp_prefix": True,
+        "count": len(records),
+        "identifiers": records,
+    }
     out.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     return out

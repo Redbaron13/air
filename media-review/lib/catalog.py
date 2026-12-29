@@ -1374,7 +1374,16 @@ def export_identifier_repository(paths: Paths, items=None) -> Path:
 
 
 def mint_pp_ids(paths: Paths, *, item_ids: list[str] | None = None, actor: str = "myra") -> dict:
-    """Mint PP-prefixed pre-pipeline permanent identifiers for catalog items lacking pp_id."""
+    """Legacy PR #17 mint-ppid is retired per v1.0.0-rc / N15 / Decision 8A."""
+    del paths, item_ids, actor
+    raise CatalogError(
+        "Legacy PR #17 mint-ppid is retired (v1.0.0-rc / N15). "
+        "Issue merged 6-digit Website PPIDs via id_service instead.",
+        code=4,
+    )
+
+
+def _legacy_mint_pp_ids_retired(paths: Paths, *, item_ids: list[str] | None = None, actor: str = "myra") -> dict:
     conn = connect_rw(paths)
     try:
         rows = [dict(r) for r in conn.execute("SELECT * FROM media_items ORDER BY reviewed_at, item_id").fetchall()]
