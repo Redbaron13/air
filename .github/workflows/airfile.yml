@@ -68,11 +68,11 @@ jobs:
                 RAISE EXCEPTION 'Expected 48 tables across 6 schemas, got %', tbl_count;
               END IF;
               -- Verify GRADED status allowed in CHECK constraint
-              IF pg_get_constraintdef((SELECT oid FROM pg_constraint WHERE conrelid='ids.document_version'::regclass AND contype='c' AND pg_get_constraintdef(oid) LIKE '%WORKING_DRAFT%')) NOT LIKE '%GRADED%' THEN
+              IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='ids.document_version'::regclass AND contype='c' AND pg_get_constraintdef(oid) LIKE '%GRADED%') THEN
                 RAISE EXCEPTION 'GRADED status missing from ids.document_version CHECK';
               END IF;
               -- Verify 5-digit TT-ID upper bound CHECK (2599999)
-              IF pg_get_constraintdef((SELECT oid FROM pg_constraint WHERE conrelid='ids.tt_item'::regclass AND contype='c' AND pg_get_constraintdef(oid) LIKE '%seq_val%')) NOT LIKE '%2599999%' THEN
+              IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='ids.tt_item'::regclass AND contype='c' AND pg_get_constraintdef(oid) LIKE '%2599999%') THEN
                 RAISE EXCEPTION '5-digit TT-ID seq_val cap 2599999 missing';
               END IF;
               -- Verify GiST exclusion constraint on sync.sequence_block
