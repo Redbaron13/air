@@ -100,17 +100,62 @@ class TestV1Identifiers(unittest.TestCase):
         self.assertEqual(f2, "K7Q2M-M3P8_00042.dng")
 
     def test_bamid_opt_in_iso7064_mode(self) -> None:
-        # Explicit legacy CRC-32 mode stays available for backward compatibility
-        with patch.dict(os.environ, {"AIRFILE_CHECK_ALGO": "crc32_mod26"}):
-            self.assertEqual(bamid.checked("W-7KQ2M9XD"), "W-7KQ2M9XD-I")
-        # Opt-in v1.0.0-rc mode switches cleanly to ISO 7064 Mod 37,36
-        with patch.dict(os.environ, {"AIRFILE_CHECK_ALGO": "iso7064_mod37_36"}):
+        # Default (AIRFILE_CHECK_ALGO unset) MUST be ISO 7064 Mod 37,36
+        clean_env = {k: v for k, v in os.environ.items() if k != "AIRFILE_CHECK_ALGO"}
+        with patch.dict(os.environ, clean_env, clear=True):
             self.assertEqual(bamid.checked("W-7KQ2M9XD"), "W-7KQ2M9XD-T")
             self.assertEqual(bamid.checked("DOC-0000001"), "DOC-0000001-A")
+            self.assertEqual(bamid.checked("DOC-0000042"), "DOC-0000042-P")
             scope, n = bamid.parse("record", "DOC-0000001-A")
             self.assertEqual((scope, n), ("DOC", 1))
             with self.assertRaises(ValueError):
-                bamid.parse("record", "DOC-0000001-H")  # legacy CRC-32 rejected under Mod 37,36!
+                bamid.parse("record", "DOC-0000001-H")  # legacy CRC-32 rejected by default!
+        # Explicit legacy CRC-32 mode stays available strictly for historical verification
+        with patch.dict(os.environ, {"AIRFILE_CHECK_ALGO": "crc32_mod26"}):
+            self.assertEqual(bamid.checked("W-7KQ2M9XD"), "W-7KQ2M9XD-I")
+        # Unknown algorithm fails closed
+        with patch.dict(os.environ, {"AIRFILE_CHECK_ALGO": "md5"}):
+            with self.assertRaises(ValueError):
+                bamid.checked("DOC-0000001")
+
+    def test_tt_seq_monotonic_and_sequence_block_and_no_pp_shim(self) -> None:
+        from pipeline.air.journal import Journal
+        with tempfile.TemporaryDirectory() as td:
+            j = Journal(Path(td) / "tempID.db")
+            try:
+                s1, src1, st1 = j.allocate_tt_seq()
+                s2, src2, st2 = j.allocate_tt_seq()
+                self.assertEqual((s1, src1, st1), (1, "local_counter_provisional", "provisional"))
+                self.assertEqual((s2, src2, st2), (2, "local_counter_provisional", "provisional"))
+                # Pre-leased block switches status to 'issued' and refuses overflow
+                j.lease_tt_block(100, 101)
+                self.assertEqual(j.allocate_tt_seq(), (100, "sequence_block", "issued"))
+                self.assertEqual(j.allocate_tt_seq(), (101, "sequence_block", "issued"))
+                with self.assertRaises(RuntimeError):
+                    j.allocate_tt_seq()
+                # AIR_ID_SERVICE_URL fails closed when remote issuer isn't wired
+                with patch.dict(os.environ, {"AIR_ID_SERVICE_URL": "https://id.tail.example"}):
+                    with self.assertRaises(RuntimeError):
+                        j.allocate_tt_seq()
+                # tracking_ref_for never fabricates PP-<temp_id>
+                self.assertEqual(j.tracking_ref_for({"temp_id": "PAAAA_01A70000000-AA001"}), "PAAAA_01A70000000-AA001")
+            finally:
+                j.close()
+
+    def test_nj_holidays_2027_nye_and_2028(self) -> None:
+        import datetime as _dt
+        try:
+            from airfile import opra_calendar
+        except (ImportError, ModuleNotFoundError):
+            if _AIRFILE_DIR not in sys.path:
+                sys.path.insert(0, _AIRFILE_DIR)
+            import opra_calendar  # type: ignore[no-redef]
+        h = opra_calendar.load_nj_holidays()
+        self.assertIn(_dt.date(2027, 12, 31), h["2027"])  # NYD 2028 observed Fri Dec 31, 2027
+        self.assertEqual(len(h["2028"]), 13)
+        res = opra_calendar.add_opra_business_days(_dt.date(2027, 12, 30), 1)
+        self.assertIn("2027-12-31", res["holidays_skipped"])
+        self.assertEqual(res["deadline_on"], "2028-01-03")
 
     def test_repository_export_retires_pr17_pp_links(self) -> None:
         if _AIRFILE_DIR not in sys.path:

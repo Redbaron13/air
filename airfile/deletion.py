@@ -2,8 +2,9 @@
 
 Normal and bot callers may retire files only when every manifest member has a
 file-by-file SHA-256 backup and a verified offsite restore readback of those
-same bytes. The human admin KevinBaron may bypass that blocker from an
-interactive session after the warnings and a manifest-bound confirmation.
+same bytes (intentionally stricter than pack-level readback). The dedicated
+human admin account bamadmin may bypass that blocker from an interactive
+session after the warnings and a manifest-bound confirmation.
 Bots, service accounts, and the HTTP desk cannot invoke the bypass.
 """
 import hashlib
@@ -15,11 +16,11 @@ from pathlib import Path
 
 from engine import now
 
-HUMAN_ADMIN = "KevinBaron"
+HUMAN_ADMIN = "bamadmin"
 WARNINGS = (
     "I understand this bypasses the backup and deletion blockers.",
     "I understand deleted bytes may be unrecoverable.",
-    "I understand this action is written to the immutable audit trail under KevinBaron.",
+    "I understand this action is written to the immutable audit trail under bamadmin.",
 )
 BOT_ENV = (
     "AIRFILE_BOT",
@@ -116,11 +117,11 @@ def _bot_environment():
 
 def break_glass_blocked(user, request):
     if request.get("via") == "http" or request.get("interactive") is not True:
-        return "Break-glass requires an interactive session owned by KevinBaron. The HTTP desk and non-interactive callers cannot use it."
+        return "Break-glass requires an interactive session owned by bamadmin. The HTTP desk and non-interactive callers cannot use it."
     if request.get("bot") or request.get("service_account") or request.get("caller") in {"bot", "service", "automation"}:
         return "Bots and service accounts cannot use break-glass."
     if _bot_environment() or _service_account(user) or user != HUMAN_ADMIN:
-        return "Break-glass is limited to the human admin KevinBaron and cannot be called by bots or service accounts."
+        return "Break-glass is limited to the human admin bamadmin and cannot be called by bots or service accounts."
     return None
 
 
@@ -174,7 +175,7 @@ def retire(root, c, request):
         supplied = str(request.get("confirmation") or "")
         if len(supplied) != len(phrase) or not hmac.compare_digest(supplied, phrase):
             raise ValueError("Confirmation must be the manifest-bound phrase for this exact file list.")
-        record_hash = _append_audit(c, user, "break-glass", digest, "KevinBaron bypassed backup and deletion blockers")
+        record_hash = _append_audit(c, user, "break-glass", digest, "bamadmin bypassed backup and deletion blockers")
         decision = {"authorized": True, "path": "break-glass", "manifest_sha256": digest, "audit": record_hash}
     for path in _checked_paths(root, files):
         path.unlink()

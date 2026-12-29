@@ -83,11 +83,11 @@ class Decisions(unittest.TestCase):
             "confirmation": deletion.confirmation_phrase(digest),
             "interactive": True,
         }
-        with self.assertRaisesRegex(ValueError, "KevinBaron"):
+        with self.assertRaisesRegex(ValueError, "bamadmin"):
             controls.act(self.root, dict(request))
         self.assertTrue(Path(item["path"]).exists())
         env = {k: v for k, v in os.environ.items() if k not in deletion.BOT_ENV}
-        with patch.dict(os.environ, env, clear=True), patch("deletion.getpass.getuser", return_value="KevinBaron"):
+        with patch.dict(os.environ, env, clear=True), patch("deletion.getpass.getuser", return_value="bamadmin"):
             with self.assertRaisesRegex(ValueError, "warning"):
                 controls.act(self.root, dict(request, acknowledgements=list(reversed(deletion.WARNINGS))))
             with self.assertRaisesRegex(ValueError, "manifest-bound"):
@@ -106,7 +106,7 @@ class Decisions(unittest.TestCase):
         self.assertFalse(Path(item["path"]).exists())
         with contextlib.closing(db(self.root)) as c:
             row = c.execute("SELECT actor,action,manifest_sha256 FROM deletion_audit").fetchone()
-            self.assertEqual((row["actor"], row["action"], row["manifest_sha256"]), ("KevinBaron", "break-glass", digest))
+            self.assertEqual((row["actor"], row["action"], row["manifest_sha256"]), ("bamadmin", "break-glass", digest))
             with self.assertRaisesRegex(sqlite3.DatabaseError, "immutable"):
                 c.execute("UPDATE deletion_audit SET detail='rewritten'")
             with self.assertRaisesRegex(sqlite3.DatabaseError, "immutable"):

@@ -28,14 +28,17 @@ def canonical(value):
 def key(*parts):
     return hashlib.sha256(canonical(parts)).hexdigest()
 def checked(stem):
-    algo=os.environ.get('AIRFILE_CHECK_ALGO','crc32_mod26').strip().lower()
-    if algo=='iso7064_mod37_36':
-        try:
-            from airfile.v1_ids import with_check_mod37_36
-        except ImportError:
-            from v1_ids import with_check_mod37_36
-        return with_check_mod37_36(stem)
-    return stem+'-'+chr(65+zlib.crc32(stem.replace('-','').encode('ascii'))%26)
+    # Default is ISO 7064 Mod 37,36 (v1.0.0-rc). crc32_mod26 is kept strictly for explicit legacy reads.
+    algo=os.environ.get('AIRFILE_CHECK_ALGO','iso7064_mod37_36').strip().lower()
+    if algo=='crc32_mod26':
+        return stem+'-'+chr(65+zlib.crc32(stem.replace('-','').encode('ascii'))%26)
+    if algo!='iso7064_mod37_36':
+        raise ValueError(f'Unsupported AIRFILE_CHECK_ALGO: {algo!r}')
+    try:
+        from airfile.v1_ids import with_check_mod37_36
+    except ImportError:
+        from v1_ids import with_check_mod37_36
+    return with_check_mod37_36(stem)
 def parse(kind,code):
     if kind=='media':
         import media_ids

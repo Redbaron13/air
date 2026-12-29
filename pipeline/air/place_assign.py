@@ -12,7 +12,6 @@ import json
 from collections import defaultdict
 from datetime import datetime, timezone
 
-from pipeline.air.pp_ids import ensure_pp_prefix
 from pipeline.air.place_ids import (
     PlaceIdError,
     generate_location_id,
@@ -102,7 +101,7 @@ def assign_place_and_shoots(journal) -> dict:
         journal.register_identifier(
             code,
             "place_code",
-            ensure_pp_prefix(f"PLC-{code}"),
+            code,
             metadata={"cluster_id": row["location_id"]},
         )
         locations += 1

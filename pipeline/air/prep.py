@@ -255,8 +255,8 @@ def scan(root: Path) -> dict:
         staged = _stage_name(root, temp_id, source.suffix.lower())
         shutil.copy2(source, staged)
         skip_reason = None if kind == "video" else "keyframes apply to video only"
-        # Decision 1A/8A: local prep marks TT-ID provisional until reconciled with id_service / sequence_block.
-        tt_seq = len(journal.assets()) + 1
+        # Monotonic persistent counter or pre-leased sequence_block (never len(assets)+1).
+        tt_seq, seq_source, seq_status = journal.allocate_tt_seq()
         tt_id = load_v1_ids().mint_tt_id(tt_seq, "001")
         pp_id = None  # Merged 6-digit Website PPID is issued later via id_service.
         journal.insert_asset(
@@ -290,8 +290,8 @@ def scan(root: Path) -> dict:
                 "media_kind": kind,
                 "subfolder": subfolder,
                 "time_source": time_source,
-                "status": "provisional",
-                "sequence_source": "local_journal_provisional",
+                "status": seq_status,
+                "sequence_source": seq_source,
             },
         )
         journal.register_identifier(

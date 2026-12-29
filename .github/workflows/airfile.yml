@@ -27,3 +27,62 @@ jobs:
         run: |
           export CHROMIUM_PATH="$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')"
           python airfile/stress_system.py --count 128 --mib 8 --document airfile/samples/Contract.pdf --image "$(python -c 'import matplotlib; print(matplotlib.get_data_path()+"/sample_data/grace_hopper.jpg")')"
+
+  pg16-schema-check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: bam_registry_ci
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: air_ci_local_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d bam_registry_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify 48-table DDL, GRADED status, 5-digit TT-ID bounds, GiST & audit triggers
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: air_ci_local_only
+          PGDATABASE: bam_registry_ci
+        run: |
+          sudo apt-get update && sudo apt-get install -y postgresql-client
+          psql -v ON_ERROR_STOP=1 -f "docs/AIRFILE/bam-records-vault-v1.0.0-rc/22 Identifier Database Design.sql"
+          psql -v ON_ERROR_STOP=1 -c "
+            DO \$\$
+            DECLARE tbl_count int;
+            BEGIN
+              SELECT count(*) INTO tbl_count
+              FROM information_schema.tables
+              WHERE table_type = 'BASE TABLE'
+                AND table_schema IN ('ids','priv','opra','biz','expired','sync');
+              IF tbl_count <> 48 THEN
+                RAISE EXCEPTION 'Expected 48 tables across 6 schemas, got %', tbl_count;
+              END IF;
+              -- Verify GRADED status allowed in CHECK constraint
+              IF pg_get_constraintdef((SELECT oid FROM pg_constraint WHERE conrelid='ids.document_version'::regclass AND contype='c' AND pg_get_constraintdef(oid) LIKE '%WORKING_DRAFT%')) NOT LIKE '%GRADED%' THEN
+                RAISE EXCEPTION 'GRADED status missing from ids.document_version CHECK';
+              END IF;
+              -- Verify 5-digit TT-ID upper bound CHECK (2599999)
+              IF pg_get_constraintdef((SELECT oid FROM pg_constraint WHERE conrelid='ids.tt_item'::regclass AND contype='c' AND pg_get_constraintdef(oid) LIKE '%seq_val%')) NOT LIKE '%2599999%' THEN
+                RAISE EXCEPTION '5-digit TT-ID seq_val cap 2599999 missing';
+              END IF;
+              -- Verify GiST exclusion constraint on sync.sequence_block
+              IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='sync.sequence_block'::regclass AND contype='x') THEN
+                RAISE EXCEPTION 'EXCLUDE USING gist constraint missing on sync.sequence_block';
+              END IF;
+              -- Verify audit_log immutability trigger blocks UPDATE/DELETE
+              IF (SELECT count(*) FROM pg_trigger WHERE tgrelid='ids.audit_log'::regclass AND NOT tgisinternal) < 1 THEN
+                RAISE EXCEPTION 'Missing immutability trigger on ids.audit_log';
+              END IF;
+              RAISE NOTICE 'OK: 48 tables, GRADED, TT-ID 2599999, GiST, audit_log triggers verified';
+            END \$\$;
+          "

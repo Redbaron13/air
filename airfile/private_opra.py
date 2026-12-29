@@ -2,7 +2,8 @@
 import argparse
 import contextlib
 import hashlib
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import json
 import os
 import shutil
@@ -47,7 +48,22 @@ def connect(root):
     c.execute('CREATE INDEX IF NOT EXISTS private_receipt_opr ON receipts(opr)')
     c.execute('CREATE TABLE IF NOT EXISTS receipt_sources(orq TEXT,delivery TEXT,sender TEXT,PRIMARY KEY(orq,delivery))')
     return c
-def request(c,ref,agency):
+def default_due_date(submitted_on=None,business_days=7):
+    """Compute NJ OPRA statutory due date using opra_calendar + config/nj_holidays.json."""
+    if submitted_on is None:
+        dt=datetime.now(timezone.utc)
+        try:
+            submitted_on=dt.astimezone(ZoneInfo('America/New_York')).date()
+        except ZoneInfoNotFoundError:
+            submitted_on=(dt-timedelta(hours=5)).date()
+    elif isinstance(submitted_on,str):
+        submitted_on=date.fromisoformat(submitted_on)
+    try:
+        from airfile.opra_calendar import add_opra_business_days
+    except ImportError:
+        from opra_calendar import add_opra_business_days
+    return add_opra_business_days(submitted_on,business_days)['deadline_on']
+def request(c,ref,agency,submitted_on=None,auto_track=True):
     slug(ref)
     if not agency.strip():raise ValueError('Agency required.')
     with c:
@@ -57,7 +73,12 @@ def request(c,ref,agency):
             if row[1]!=agency:raise ValueError('Request key already used for another agency.')
             return row[0]
         orq=issue(c,'opra-request','private',ref)
-        c.execute('INSERT INTO requests VALUES(?,?,?)',(ref,orq,agency));return orq
+        c.execute('INSERT INTO requests VALUES(?,?,?)',(ref,orq,agency))
+        if auto_track:
+            due=default_due_date(submitted_on)
+            c.execute('INSERT INTO tracking_history(orq,due,closed,at,note) VALUES(?,?,?,?,?)',(orq,due,0,now(),'auto 7-business-day NJ OPRA deadline'))
+            c.execute('INSERT OR REPLACE INTO tracking VALUES(?,?,?)',(orq,due,0))
+        return orq
 def track(c,orq,due,closed,note=None):
     if due:
         due=date.fromisoformat(due).isoformat()

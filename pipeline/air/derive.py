@@ -9,7 +9,6 @@ from pathlib import Path
 from pipeline.air.identity import SIZE_TIERS, build_copy_id, parse_compiled_id
 from pipeline.air.journal import Journal
 from pipeline.air.paths import journal_path
-from pipeline.air.pp_ids import ensure_pp_prefix
 
 PUBLIC_WIDTHS = (2560, 1600, 800, 320)
 

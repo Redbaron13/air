@@ -16,7 +16,6 @@ from pipeline.air.identity import (
 )
 from pipeline.air.journal import Journal
 from pipeline.air.paths import journal_path
-from pipeline.air.pp_ids import ensure_pp_prefix
 
 LOCATION_RADIUS_M = 150.0
 HOLD_DIAMETER_M = 400.0
@@ -100,7 +99,7 @@ def group_location(root: Path) -> dict:
             journal.register_identifier(
                 location_id,
                 "location_id",
-                ensure_pp_prefix(location_id),
+                location_id,
                 metadata={"latitude": lat, "longitude": lon},
             )
             for member in members:
