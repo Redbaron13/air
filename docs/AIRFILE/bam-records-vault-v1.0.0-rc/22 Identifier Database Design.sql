@@ -672,8 +672,9 @@ CREATE TABLE biz.item (
     managed_copy_path text,
     tax_year          smallint,
     filing_date       date,
-    cloud_b_allowed   boolean NOT NULL DEFAULT false,
-    bytes             bigint CHECK (bytes > 0),
+    cloud_b_allowed     boolean NOT NULL DEFAULT false,  -- External Cloud AI / public R2 ONLY (NOT B2 backup)
+    backup_b2_encrypted boolean NOT NULL DEFAULT true,   -- Client-side encrypted restic -> B2 (60-day object lock)
+    bytes               bigint CHECK (bytes > 0),
     mime_type         text,
     inventory_state   text NOT NULL DEFAULT 'inventoried',
     created_at        timestamptz NOT NULL DEFAULT now(),
@@ -837,7 +838,7 @@ REVOKE ALL ON SCHEMA ids, priv, biz, opra, expired, sync FROM PUBLIC;
 CREATE VIEW biz.item_lookup AS
     SELECT i.nasid, i.biz_uid, i.file_type, i.sha256, i.original_filename,
            i.storage, i.path, i.managed_copy_path, i.tax_year, i.filing_date,
-           i.cloud_b_allowed, i.inventory_state,
+           i.cloud_b_allowed, i.backup_b2_encrypted, i.inventory_state,
            COALESCE(array_agg(ic.catid ORDER BY ic.is_primary DESC, ic.catid) FILTER (WHERE ic.catid IS NOT NULL), '{}') AS catids
     FROM biz.item i
     LEFT JOIN biz.item_catid ic ON ic.biz_uid = i.biz_uid

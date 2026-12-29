@@ -2,7 +2,7 @@
 title: "HP Server Diagnostics and Proxmox Cutover Plan"
 version: 1.0.0-rc
 date: 2026-12-24
-status: "Approved direction — HP server NOT yet running Proxmox; execute diagnostics before cutover"
+status: "Updated 2026-12-29 — Proxmox VE is already installed; read-only audit of live setup pending"
 owner: roK
 ---
 
@@ -10,11 +10,14 @@ owner: roK
 
 Back to [[00 Start Here]]. Related: [[08 Storage and Tiers]], [[10 Backups and Deletion Gate]], [[17 Access and Go-Live Security Gate]], [[27 Lightroom Classic and Creative Software Integration]], [[29 Paperless-ngx Integration Architecture]], [[30 Master Architecture, Conflict Audit and Network Topology]].
 
-## 1. Confirmed Architecture Role (Kevin, Dec 24, 2026)
+> [!NOTE]
+> **Status Update (`2026-12-29`):** Kevin confirmed **Proxmox VE is already installed** on the server. Do **not** run destructive cutover steps — next action is a **read-only inventory** (`pveversion -v`, `lscpu`, `free -h`, `lsblk`, `zpool status`, `pvesm status`, `qm list`, `pct list`, `ip -br addr`) to reconcile VMs `101`–`104` and **Decision 2B** (HP VM 102 `id_service` PRIMARY → Hetzner Standby #1 → `bamnas` Standby #2).
 
-- **HP Server (Proxmox VE — NOT YET INSTALLED):** Confirmed **primary LAN compute host** running:
+## 1. Confirmed Architecture Role (Kevin, Dec 24–29, 2026)
+
+- **HP Server (Proxmox VE — ALREADY INSTALLED; read-only audit pending):** Confirmed **primary LAN compute host** running:
   - **VM/CT 101 — Paperless-ngx Stack:** Paperless-ngx + dedicated `paperless_app` PostgreSQL DB + Redis + Celery + **Apache Tika** + **Gotenberg** (`PAPERLESS_CONSUMER_POLLING_INTERVAL=30`).
-  - **VM/CT 102 — Pipeline & ID Worker:** `svc-records`, `svc-ingest`, **`id_service` standby #1** (behind Hetzner primary via `sync.writer_lease` fencing epochs), sync agent, timers.
+  - **VM/CT 102 — Pipeline & ID Worker:** `svc-records`, `svc-ingest`, **`id_service` PRIMARY** (Decision 2B, fenced via `sync.writer_lease`), sync agent, timers.
   - **VM/CT 103 — Local AI (Ollama):** Vision alt-text (`qwen2.5-vl:3b` or GPU-appropriate model) + **air-gapped private/OPRA/medical/benefits document summarization** (zero cloud egress!).
   - **VM/CT 104 — WebODM / Photogrammetry:** 300–1,500-frame drone mapping missions → GeoTIFF orthomosaic / 3D mesh (`M` role, `mission_set_id`).
 - **`bamnas` (UGREEN UGOS, 2×16 TB RAID 1):** Pure **durable storage**, btrfs snapshots, `G_OriginalMedia` (read-only SMB for Lightroom), `M_Medialibrary`, `A_Archives`, `R_OPRA`, `K_Personal`, `TimeMachine` (2 TB), `C_CopyBackups`, `id_service` standby #2.

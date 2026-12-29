@@ -60,7 +60,7 @@ N-{T}-{UUID6}-{SEQ6}-{C}      (Recommended — 19 chars, 100% unambiguous regex)
   - **`KB-TAX-TY25`** / **`BAM-TAX-TY25`** *(explicit `TY` label — e.g., 2025 return filed Apr 2026 or amended 2027 → `TAX-TY25`!)*
   - Multi-year / timeless tax docs (EIN letter, POA) → **`KB-TAX-GEN`** / **`BAM-TAX-GEN`**.
   - Metadata always stores `tax_year`, `filing_date`, and `filing_year` separately so you can query by either!
-- **Sensitivity defaults:** Any file carrying a `MED`, `BEN`, `LGL`, or `TAX*` `CATID` automatically sets `cloud_b_allowed = false`.
+- **Sensitivity & Backup Split (Decision 3A, locked `2026-12-29`):** Any file carrying a `MED`, `BEN`, `LGL`, `FIN`, `OPRA`, or `TAX*` `CATID` automatically sets `cloud_b_allowed = false` (`cloud_ai_allowed = false` — blocks **unencrypted external Cloud AI / public R2** only). **ALL durable files default to `backup_b2_encrypted = true`** (client-side encrypted `restic` → Backblaze B2 with **`60-day` object lock**).
 
 ---
 
@@ -134,4 +134,4 @@ Example: Typing **`KB-TAX2025`** returns *every* 2025 tax document with its exac
 3. **On-disk filename rule:** **LOCKED — Hybrid** (**M1** originals untouched on disk, **MUST be tagged with ≥1 active `CATID`** + optional `.air.json` sidecar; **M2** managed copies auto-generate `<stem>__<NASID><ext>` with a **240-char Windows `MAX_PATH` guard**).
 4. **`CATID` allow-list:** **LOCKED — Yes** (`biz.catid` with `default_nas_folder` so folder moves never break IDs).
 5. **Check digit on `NASID`:** **LOCKED — Yes** (trailing **ISO 7064 Mod 37,36** `-{C}`).
-6. **Starter tables & admin UI:** **LOCKED — Yes** (`{OWNER}` starter set: `KB`, `BAM`, **`RBR` (Red Baron Rides)**, **`WBRB` (Works By Red Baron)**, `SHU`, `OPH`, `EST`; starter `{SCOPE}` set: `TAX-TY{YY}`/`TAX-GEN`, `FIN`, `LGL`, `MED`, `BEN`, `GEN`, `MKT`, `OPS`, `PRJ`, `MUS`, `PHO`, `EDU`, `SYS`, plus `SHU` course codes — all **editable through a simple UI/CLI**: add new businesses/courses/categories, edit labels & `default_nas_folder`, deactivate old entries via `active = false` without breaking existing IDs).
+6. **Starter tables, folders & multi-tag links (`2026-12-29`):** **LOCKED** — `{OWNER}` starter set: `KB`, `BAM`, `RBR`, `WBRB`, `SHU`, **`RU` (Rutgers)**, **`EDU` (Other Schooling)**, `OPH`, `EST`, `DEV`, `INF` (`V_Ventures/` holds `RBR`/`WBRB`/`OPH`/`EST`, strictly separate from `R_OPRA/`). Canonical `default_nas_folder` paths populated under existing shares (`tools/scaffold_nas_folders.py` dry-run first). Multi-`CATID` `M2` copies use **`5B-Link`** (`create_secondary_links()`: relative symlinks with `.airlink.json` fallback on unprivileged Windows/SMB/exFAT).
