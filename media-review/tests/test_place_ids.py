@@ -83,18 +83,16 @@ class PatternRules(unittest.TestCase):
         overflow = P.shoot_ids_for_moments(fifth)
         self.assertEqual(overflow, ["NG636", "NG637", "NG638", "NG639", "NG640"])
 
-    def test_capture_beats_mtime_and_mtime_beats_ingestion(self):
+    def test_resolve_timestamp_never_falls_back_to_mtime_or_ingestion(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "frame.jpg"
             path.write_bytes(b"frame")
             stamp = datetime(2026, 12, 11, 15, 0, tzinfo=timezone.utc).timestamp()
             os.utime(path, (stamp, stamp))
-            from_file = P.resolve_timestamp(None, str(path), "2020-01-01T00:00:00Z")
-            self.assertEqual(P.shoot_id_for(from_file, 36), "NG636")
+            self.assertIsNone(P.resolve_timestamp(None, str(path), "2020-01-01T00:00:00Z"))
+            self.assertIsNone(P.resolve_timestamp(None, str(path) + ".missing", "2026-01-01T00:00:00Z"))
             from_capture = P.resolve_timestamp("2027-12-11T15:00:00Z", str(path), None)
             self.assertEqual(P.shoot_id_for(from_capture, 60), "7NG60")
-            from_ingest = P.resolve_timestamp(None, str(path) + ".missing", "2026-01-01T00:00:00Z")
-            self.assertEqual(P.shoot_id_for(from_ingest, 0), "AA600")
 
 
 class CatalogAssignment(unittest.TestCase):

@@ -222,22 +222,10 @@ def parse_capture(value: str | None) -> _dt.datetime | None:
     return parsed.astimezone(_dt.timezone.utc)
 
 
-def resolve_timestamp(capture: str | None, file_path: str | None = None, ingested_at: str | None = None) -> _dt.datetime:
-    """Capture metadata wins. Otherwise use the file mtime, then the ingestion time."""
-    parsed = parse_capture(capture)
-    if parsed is not None:
-        return parsed
-    if file_path:
-        try:
-            mtime = os.stat(file_path).st_mtime
-        except OSError:
-            mtime = None
-        if mtime is not None:
-            return _dt.datetime.fromtimestamp(mtime, _dt.timezone.utc)
-    parsed = parse_capture(ingested_at)
-    if parsed is not None:
-        return parsed
-    return _dt.datetime.now(_dt.timezone.utc)
+def resolve_timestamp(capture: str | None, file_path: str | None = None, ingested_at: str | None = None) -> _dt.datetime | None:
+    """Return verified capture timestamp ONLY (Decision 8A / v1.0.0-rc: NO mtime or ingest fallback)."""
+    del file_path, ingested_at
+    return parse_capture(capture)
 
 
 def calendar_year(value: str | None) -> int | None:

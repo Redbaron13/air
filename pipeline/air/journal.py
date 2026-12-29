@@ -565,9 +565,14 @@ class Journal:
         source_system: str = "pipeline",
         metadata: dict | None = None,
     ) -> None:
-        from pipeline.air.pp_ids import validate_pp_id
-
-        checked_pp = validate_pp_id(pp_id)
+        if str(pp_id).startswith("TT"):
+            from airfile.v1_ids import validate_tt_id
+            if not validate_tt_id(str(pp_id)):
+                raise ValueError(f"Invalid TT-ID: {pp_id!r}")
+            checked_pp = str(pp_id)
+        else:
+            from pipeline.air.pp_ids import validate_pp_id
+            checked_pp = validate_pp_id(pp_id)
         self.execute(
             """
             INSERT INTO identifier_registry(

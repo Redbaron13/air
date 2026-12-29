@@ -46,7 +46,7 @@ flowchart TB
     subgraph CORE["2. Unified Custody & Identity Plane (One System)"]
         ST["Atomic Sealed Staging (KEY.partial -> KEY.ready)"]
         HASH["SHA-256 Fixity & Exact-Dup Gate (D1 / S2 / O1)"]
-        IDS["id_service (bamid logic, ISO 7064 Mod 37,36)<br/>Hetzner Primary -> HP VM 102 Standby #1 -> bamnas #2"]
+        IDS["id_service (bamid logic, ISO 7064 Mod 37,36)<br/>HP VM 102 Primary -> Hetzner Standby #1 -> bamnas #2"]
         PG_ID[("Neon Postgres: bam-registry<br/>48 tables / 6 schemas<br/>ids · priv · opra · biz · expired · sync")]
         PG_AN[("Neon Postgres: bam_pipeline<br/>26 tables (media analysis & R2 receipts)")]
         AUD["Immutable SHA-256 Audit Hash Chain<br/>(ids.audit_log + events)"]
@@ -81,9 +81,9 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    MAC["Mac / PC Workstations<br/>(SQLite cache + outbox + LR Classic)"] -->|"Tailscale HTTPS"| HZ["Hetzner Server<br/>Public Website + id_service PRIMARY"]
+    MAC["Mac / PC Workstations<br/>(SQLite cache + outbox + LR Classic)"] -->|"Tailscale HTTPS"| HZ["Hetzner Server<br/>Public Website + id_service STANDBY #1"]
     MAC -->|"SMB RO (G_OriginalMedia) / Staging Drop"| NAS["bamnas (UGREEN UGOS, 2x16 TB RAID 1)<br/>Durable Storage + id_service STANDBY #2"]
-    MAC -->|"Tailscale / LAN"| HP["HPE OAISYS1 (Proxmox VE — pending cutover)<br/>VM 101 Paperless · VM 102 bam-pipeline/id_service #1<br/>VM 103 Ollama (Air-gapped AI) · VM 104 WebODM"]
+    MAC -->|"Tailscale / LAN"| HP["HPE OAISYS1 (Proxmox VE — pending cutover)<br/>VM 101 Paperless · VM 102 bam-pipeline/id_service PRIMARY<br/>VM 103 Ollama (Air-gapped AI) · VM 104 WebODM"]
     HZ & HP & NAS -->|"TLS + Role RBAC"| NEON[("Neon PostgreSQL<br/>bam-registry (48) & bam_pipeline (26)")]
     NAS -->|"Encrypted restic (>=60-90d lock)"| B2["Backblaze B2 (Disaster B)"]
     NAS -->|"Weekly Priorities 1-4"| COLD["5 TB Interim Cold Drive B3"]
@@ -135,7 +135,7 @@ Every identifier and integrity control in AIR solves a **specific real-world fai
 | Primitive | Where Used | Security / Reliability Property | Why It Fits Your Workflow |
 | :--- | :--- | :--- | :--- |
 | **SHA-256 (256-bit digest)** | `content_id`, `manifest.sha256`, `pdfa_sha256`, `plan_id`, `audit_log` | Collision-resistant content fingerprint ($2^{128}$ birthday bound); 1-bit flip changes ~50% of output bits | Deduplicates exact files across SD cards/drives/clouds, proves bit-rot didn't occur, and binds Paperless OCR PDF/A separately from original scans. |
-| **ISO 7064 Mod 37,36** | Trailing `-C` on `TT-ID`, `WEBID`, `DOCID`, `ORQ`, `OPR`, `ARC`, `CKO` | **100%** detection of single-char substitutions and adjacent transpositions over `0–9A–Z` | Catches manual typing/OCR misreads on paper labels, emails, and support tickets *before* hitting the database. Replaces weaker CRC-32 mod 26. |
+| **ISO 7064 Mod 37,36** | Trailing `-C` on `TT-ID`, `WEBID`, `DOCID`, `ORQ`, `OPR`, `ARC`, `CKO` | **100%** single-char substitutions; **~99.84%** (`1,258/1,260`) adjacent transpositions over `0–9A–Z` *(e.g. `TTA00001-H4C7E3SLM-U` vs `TTA00001-H4C7E3SML-U` share check `U`)* | Catches manual typing/OCR misreads on paper labels, emails, and support tickets *before* hitting the database. Replaces weaker CRC-32 mod 26. |
 | **CSPRNG + Crockford Base32** | `WEBID` (`8` chars), `CKO` (`8`), `TT-ID` random tail (`6`), `CLIENT5` (`5`), `DELIV4` (`4`) | Unpredictable IDs; excludes lookalikes **`I`, `L`, `O`, `U`** (no `1/I/L`, `0/O` confusion) | Prevents enumerating client deliveries or guessing private IDs, while staying readable over phone/email. |
 | **RFC 9562 UUIDv7** | `IntakeTag`, `run_id`, `request_id`, internal PKs | 48-bit millisecond timestamp + 74 random bits; **globally unique offline** + B-tree-friendly sort | Any laptop/scanner can stamp arrivals offline with zero server coordination and near-zero index fragmentation. |
 | **SHA-256 Hash Chain** | `ids.audit_log` (`prev_hash` → `row_hash`) + advisory lock | Tamper-evident append-only ledger; altering any historical row breaks every subsequent hash | Gives forensic proof for legal/OPRA/retention audits without requiring blockchain infrastructure. |
@@ -166,11 +166,12 @@ If anyone modifies Row 2 (even bypassing triggers as DB superuser), `SHA-256(H1 
 
 ### 3.4 Address Space & Capacity Comparison (Visual Chart)
 
-```xychart-beta
+```mermaid
+xychart-beta
     title "Identifier Namespace Capacities (Log10 Scale)"
-    x-axis ["ORQ/yr", "ARC/yr", "TT (4-dig)", "Loc (alt)", "Loc (+#AA#)", "PPID/OPR", "DELIV4 (C32)", "DOC/ASN"]
+    x-axis ["ORQ/yr", "ARC/yr", "Loc (alt)", "Loc (+#AA#)", "PPID/OPR", "DELIV4 (C32)", "TT (5-dig)", "DOC/ASN"]
     y-axis "log10(capacity)" 3 --> 7.5
-    bar [4.0, 5.0, 5.41, 5.13, 5.31, 6.0, 6.02, 7.0]
+    bar [4.0, 5.0, 5.13, 5.31, 6.0, 6.02, 6.41, 7.0]
 ```
 
 *(Note: `WEBID` and `CKO` use 8 Crockford Base32 chars = **$32^8 \approx 1.1 \times 10^{12}$** combinations; `SHA-256` = **$2^{256} \approx 1.16 \times 10^{77}$**!)*
@@ -179,15 +180,15 @@ If anyone modifies Row 2 (even bypassing triggers as DB superuser), `SHA-256(H1 
 
 ```mermaid
 sequenceDiagram
-    participant H as Hetzner (Old Primary)
+    participant HP as HP Proxmox VM 102 (Old Primary)
     participant DB as Neon sync.writer_lease
-    participant HP as HP Proxmox VM 102 (Standby #1)
+    participant H as Hetzner (Standby #1)
 
-    H->>DB: Acquire lease -> epoch=1, TTL=30s
-    Note over H: Network blip freezes H past t=30s
-    HP->>DB: Lease expired -> Acquire -> epoch=2
-    HP->>DB: Mint with epoch=2 -> ALLOWED
-    H->>DB: Delayed write with stale epoch=1 -> REJECTED!
+    HP->>DB: Acquire lease -> epoch=1, TTL=30s
+    Note over HP: Network blip freezes HP past t=30s
+    H->>DB: Lease expired -> Acquire -> epoch=2
+    H->>DB: Mint with epoch=2 -> ALLOWED
+    HP->>DB: Delayed write with stale epoch=1 -> REJECTED!
 ```
 
 ---
@@ -218,20 +219,20 @@ erDiagram
 | :--- | :--- | :--- | :--- | :--- |
 | **`IntakeTag`** | UUIDv7 | `01a23808-f1c0-73c1-9e47-b2d05f86a1e4` | Offline-safe | Names one arrival of one file; 2 arrivals = 2 tags, 1 hash. |
 | **`content_id`** | 64 hex | SHA-256 of bytes | $2^{256}$ | Idempotency key; prevents duplicate storage & verifies fixity. |
-| **`TT-ID`** | `TT{L}{NNNN}-{VVV}{RRRRRR}-{C}` | `TTA0001-H4C7E3S3E-Q` | Mod 37,36 · `259,999` *(see §6)* | Sole pre-master media tracking ID (replaces deprecated `TMP`). Staged `D###`/`V###` live in DB column. |
+| **`TT-ID`** | `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}` *(fixed 5-digit, Decision 1A)* | `TTA00001-H4C7E3S3E-B` | Mod 37,36 · `2,599,999` (20 chars, zero rollover) | Sole pre-master media tracking ID (replaces deprecated `TMP`). Staged `D###`/`V###` live in DB column. |
 | **`PPID`** *(merged)* | `PP-{PROJ}-{LOC}-{SHOOT}-{ROLE}{SEQ}[-F\|-C][_{REN}]` | `PP-EOHL-K4P2-NG636-V000001` | 6-digit `999,999` | Public website key & R2 CDN handle (`B`/`A` Before/After, `1-hr × 4` slots, `_1920w`/`_1080p`/`_thumb`/`_proof`). |
 | **`location_id`** | 4-char uppercase | `K4P2`, `4KP2`, `4K2P` | `202,800` w/ `#AA#` | Stable opaque place code (no street address leaked publicly). |
 | **`shoot_id`** | `DDY##` (even) / `YDD##` (odd) | `NG636`, `7NG36` | `00–95` (1-hr × 4) | Confirmed 0-indexed `A–Z` base-26 (`AA`=Jan 1, `NG`=Dec 11, `OA`=365, `OB`=366) — **NO `mtime` fallback**. |
 | **`WEBID`** | `W-XXXXXXXX-C` | `W-7KQ2M9XD-T` | Mod 37,36 · $32^8$ | **Internal-only** finished master ID. Never shown publicly or to clients. |
 | **`IVID`** | `<WEBID>_IV<NN>` | `W-7KQ2M9XD-T_IV00` | Parent checked | Video interval frame (`00` poster; default set `00,03,04,07,09,20,25,29`). |
-| **`CLIENT5`** | `{CLIENT5}-[{JOB}-]{DELIV4}[-S{NN}]_{SEQ}.{ext}` | `HARB9-LIST-AB12_00001.jpg` | 5-digit `99,999` | External client delivery filename (30-day default link, zero `WEBID`). |
+| **`CLIENT5`** | `{CLIENT5}-[{JOB}-]{DELIV4}[-S{NN}]_{SEQ}.{ext}` | `HARB9-LISTING-AB12_00001.jpg` | 5-digit `99,999` | External client delivery filename (30-day default link, zero `WEBID`). |
 | **`CKO`** | `CKO-XXXXXXXX-C` | `CKO-3VJ8T4RP-M` | Mod 37,36 · $32^8$ | Active edit check-out token (stale alert at 30 days). |
 | **`DOCID`** | `DOC-NNNNNNN-C` | `DOC-0000001-A` | Mod 37,36 · `9,999,999` | Document family ID; 7 digits = Paperless **ASN** (`ASN0000001` on V01). |
 | **`DOC` version** | `<DOCID>.V<NN>-<STATUS>` | `DOC-0000042-P.V03-SIGNED` | `V01..V99` | Tracks `sha256` (original) + `pdfa_sha256` (OCR PDF/A); max 1 `is_final`. |
 | **`ORQ`** | `ORQ-YY-NNNN-C` | `ORQ-26-0001-J` | Mod 37,36 · `9,999/yr` | Isolated OPRA request (`opra.*` schema, 7-business-day clock). |
 | **`OPR`** | `OPR-YY-NNNNNN-C` | `OPR-26-000001-4` | Mod 37,36 · `999,999/yr` | One per received OPRA production (Dec 11 Option B / N2). |
 | **`ARC`** | `ARC-YYYY-NNNNN-C` | `ARC-2026-00001-Z` | Mod 37,36 · `99,999/yr` | Sealed archive package (90d+ post-done) or unopened legacy container. |
-| **`BIZ`** *(proposed)* | `BIZ-{CAT3}-{NNNNNNN}-{C}` | `BIZ-MED-0000042-K` | Proposed | NAS-wide non-media inventory (`K_Personal`, audio, installers) — *see §6*. |
+| **`NASID`** *(draft only — NOT implemented)* | `{OWNER}-{CAT}-{T}-{UUID6}-{SEQ6}-{C}` | `KB-TAX-D-A7C3E1-000001-<C>` | **Proposed Draft** | NAS-wide non-media inventory (`K_Personal`, audio, installers) — see [`NASID-Proposed-Draft-v0.1.md`](docs/AIRFILE/v1.0.0-rc-review/NASID-Proposed-Draft-v0.1.md). |
 | *Retired* | `TMP-...`, PR #17 `PP-DOC-...`, `REC-...` | *(do not mint)* | Read-only `expired` | Kept strictly for legacy crosswalks; never emitted for new items (`repository.py` fixed in this PR). |
 
 ---
@@ -241,9 +242,9 @@ erDiagram
 ### Example A — Drone Listing Shoot (`S0 → S10`)
 1. Copy `DJI_0001.DNG` + `DJI_0001.DNG.xmp` + `DJI_0002.MP4` + `DJI_0002.SRT` from SD card into `01-inbox/current/sd-01/run-01.partial/` → seal → rename `.ready/`.
 2. **`S2`:** `IntakeTag` (UUIDv7) + SHA-256 `content_id`. `.xmp`/`.srt` link into `ids.sidecar` (no `TT-ID` consumed; GPS parsed from `.SRT`).
-3. **`S3–S6`:** Mint `TTA0001-H4C7E3S3E-Q` → review via Lightroom Pick (`P`) + Green (`8`) → copy original untouched to `G_OriginalMedia/2026/26-12/26-12-11/`.
-4. **Edit & Export:** Lightroom Virtual Copy exported with Publish Service `manifest.json` (`parent_tt_id = TTA0001-...`, `gps_stripped = true`) → auto-confirms **`V001`** in `ids.tt_item` (DAG lineage!).
-5. **`S8–S9`:** Internal master gets `WEBID` `W-7KQ2M9XD-T` (plus `IVID` `_IV00` poster). Public R2 derivative publishes as **`PP-EOHL-K4P2-NG636-P000001_1920w.webp`** (NO `WEBID`, NO GPS). Client ZIP ships **`HARB9-LIST-AB12_00001.jpg`** (30-day link).
+3. **`S3–S6`:** Mint `TTA00001-H4C7E3S3E-B` → review via Lightroom Pick (`P`) + Green (`8`) → copy original untouched to `G_OriginalMedia/2026/26-12/26-12-11/`.
+4. **Edit & Export:** Lightroom Virtual Copy exported with Publish Service `manifest.json` (`parent_tt_id = TTA00001-...`, `gps_stripped = true`) → auto-confirms **`V001`** in `ids.tt_item` (DAG lineage!).
+5. **`S8–S9`:** Internal master gets `WEBID` `W-7KQ2M9XD-T` (plus `IVID` `_IV00` poster). Public R2 derivative publishes as **`PP-EOHL-K4P2-NG636-P000001_1920w.webp`** (NO `WEBID`, NO GPS). Client ZIP ships **`HARB9-LISTING-AB12_00001.jpg`** (30-day link).
 6. **`S10` (90 days after job done):** Sealed into **`ARC-2026-00001-Z`** + nightly Backblaze B2 (`≥60–90d` lock).
 
 ### Example B — Physical Paper Contract (`D0 → D6`, V01 → V02 Rescan)
@@ -258,15 +259,17 @@ erDiagram
 
 ---
 
-## 6. Proposed Identifier Adjustments & Unresolved Spec Gaps
+## 6. Locked Decisions (`2026-12-28`) & Remaining Drafts
 
-1. **Move `TT-ID` to fixed 5 digits (`TT{L}{NNNNN}`) before ID #1 *(recommended)*** — jumps cap from `259,999` → **`2,599,999`** and avoids the proven ASCII rollover sort anomaly (`TTA00001` sorting before `TTZ9999`).
-2. **Add `'GRADED'` to `22.sql` `ids.document_version.status`** — closes the 1-token mismatch between `02` §3.7 and `22.sql:493-498`.
-3. **Adopt `BIZ-{CAT3}-{NNNNNNN}-{C}`** for `biz.item` — gives personal/non-document/audio inventories a human-readable, ISO 7064-checked ID without touching `PP-`/`TT`/`W-`/`DOC-`.
-4. **Lock `location_id` `#AA#` (`202,800`) + `shoot_id` base-26 (`OB` leap day)** — matches existing `media-review/lib/place_ids.py` & `RULES.md` verbatim (zero rewrite cost).
-5. **Use `UTC` for `ORQ`/`OPR`/`ARC` year boundaries & `Crockford32` for `DELIV4`** — avoids DST/lookalike bugs.
-6. **Add `mission_set_id` grouping & `ids.sidecar`** (already in `22.sql`) — handles 300–1,500-frame photogrammetry missions and double-ext `DJI_0002.DNG.xmp` without flooding review.
-7. **OPRA NJ holiday calendar** — add configurable holiday list to the 7-business-day deadline calculator.
+1. **Decision 1A — Fixed 5-digit `TT{L}{NNNNN}` *(IMPLEMENTED)*** — `20` chars, **`2,599,999`** cap, zero rollover (replaces `TT{L}{NNNN}` in `airfile/v1_ids.py` + `22.sql`).
+2. **Decision 2B — LAN-first `id_service` *(LOCKED)*** — **HP Proxmox VM 102 PRIMARY** → Hetzner Standby #1 → `bamnas` Standby #2 (`sync.writer_lease` `fencing_epoch`).
+3. **Decision 3A — `'GRADED'` status *(IMPLEMENTED)*** — added to `22.sql` `ids.document_version.status` (19 tokens; finalizable).
+4. **Decision 4A — `NASID` *(DRAFT ONLY — NOT IMPLEMENTED)*** — replaces placeholder `BIZ-`; see [`NASID-Proposed-Draft-v0.1.md`](docs/AIRFILE/v1.0.0-rc-review/NASID-Proposed-Draft-v0.1.md) for Kevin's review before writing code/counters.
+5. **Decision 5aA — NJ Holiday OPRA Calendar *(IMPLEMENTED)*** — `config/nj_holidays.json` + `airfile/opra_calendar.py` exclude Sat/Sun and configured NJ holidays.
+6. **Decision 5bA — `America/New_York` Year Prefix *(IMPLEMENTED)*** — `ORQ`/`OPR`/`ARC` year prefixes use `ET` (`airfile/bamid.py`); all DB timestamps remain **UTC**.
+7. **Decision 6A — Read-Only Dashboard *(IMPLEMENTED)*** — `tools/readonly_dashboard.py` (GET-only, loopback, SQLite `?mode=ro`); write-enabled `server.ts` retired from default startup (**kept reversible** for manual fixes).
+8. **Decision 7A — Hybrid Public-Cleared Cloud AI *(IMPLEMENTED)*** — local VM 103 Ollama for all private/OPRA/medical/unclassified; `azure`/`cf-ai-gateway` gated behind `assert_cloud_ai_allowed()` (`allow_cloud_public=True`, `sensitivity='public'`, `cloud_b_allowed=True`, `clearance_status='cleared'`, `gps_stripped=True`).
+9. **Decision 8A — PR #17 & `mtime` Removal *(IMPLEMENTED)*** — removed both `mtime` fallbacks (`prep.py` + `place_ids.py`/`places.py`), retired `catalog.py:mint_pp_ids()` (exit 4), switched `prep.py` to 5-digit `TT-ID` + EXIF capture timestamp.
 
 ---
 
@@ -279,12 +282,12 @@ Full analysis with *Why Recommended*, *Alternate Options*, and *Impact* lives in
 | 1 | P0 Security | Un-deferred NAS/2FA/vaulting/`rokbot`/`UGREENlink` hardening (`17`) | Approval Gate / Live Host |
 | 2 | P0 Infra | Wait for active HPE `OAISYS1` iLO update → Live USB triage → Proxmox VE | Blocked on iLO Update |
 | 3 | P0 Data | Verify Neon PG version + keep 48-table `bam-registry` separate from 26-table `bam_pipeline` | **`database.py` Fixed in PR**; live check pending |
-| 4 | P0 Code | Retire PR #17 `PP-DOC-...` export (`repository.py`) + migrate `prep.py` & `catalog.py` | **`repository.py` Fixed in PR**; `prep`/`catalog` next PR |
-| 5 | P0 Code | Remove `st_mtime` fallback for `shoot_id` | **`RULES.md` Fixed in PR**; `prep.py` next PR |
+| 4 | P0 Code | Retire PR #17 `PP-DOC-...` (`repository.py`), `mint-ppid` (`catalog.py`), `build_pp_id` (`prep.py`) | **Implemented in PR #20** (`mint-ppid` exit 4) |
+| 5 | P0 Code | Remove `st_mtime` fallback (`prep.py`, `place_ids.py`, `places.py`, `RULES.md`) | **Implemented in PR #20** |
 | 6 | P0 Safety | Live Paperless pre-flight (SHA-256 vs MD5, Tika/Gotenberg, V02 ASN, `cutover_inventory`) | Live Host Check |
-| 7 | P0 HA | Build `id_service` + `sync.writer_lease` (Hetzner primary → VM 102 → `bamnas`) | Approval Gate + Stage 2 |
-| 8–14 | P1–P2 Spec | `TT-ID` 5-digit cap, `AIRFILE_CHECK_ALGO` default flip, Retention register, `GRADED`, `BIZ-`, `DD`/`#AA#`, `DELIV4`/UTC | **CI Fixed in PR**; rest awaiting sign-off |
-| 15–18 | P2–P3 Ops | Batched AI commits + Ollama, `server.ts` auth vs retire, dirty checkout archive, magic-byte encrypted-zip sniffer | Next PRs |
+| 7 | P0 HA | Build `id_service` + `sync.writer_lease` (**VM 102 primary** → Hetzner #1 → `bamnas` #2) | Approval Gate + Stage 2 |
+| 8–14 | P1–P2 Spec | 5-dig `TT-ID`, `GRADED`, NJ holidays, `ET` year prefix, `NASID` draft; `AIRFILE_CHECK_ALGO` default flip pending | **1A/3A/5aA/5bA/4A-draft in PR #20**; default flip next |
+| 15–18 | P2–P3 Ops | Hybrid cloud AI gate, GET-only `readonly_dashboard.py` (`server.ts` reversible retire), dirty checkout archive, encrypted-zip sniffer | **6A/7A in PR #20**; batch AI/sniffer next |
 
 ---
 
@@ -319,7 +322,7 @@ Full enforceable SOPs, unintended consequences, and third-party matrix: [`Polici
 | **AIRFILE Core & OPRA** | `airfile/` | Custody engine, `bamid`, `v1_ids.py`, independent ledger, Paperless filing, Private OPRA, `restic` backups, deletion gate. |
 | **AIR Media Analysis** | `pipeline/` | Prep, EXIF, AI tags, place/shoot codes, derivatives, R2/S3/GCS SigV4 publishing, 26-table Postgres sync. |
 | **Myra Review Catalog** | `media-review/` | SQLite WAL + FTS5 bot review catalog, `RULES.md`, Obsidian/CSV/Notion exports. |
-| **Review Console** | `server.ts`, `src/`, `public/` | Bun/TS local web review UI (loopback default; auth/wiring pending). |
+| **Read-Only Dashboard** | `tools/readonly_dashboard.py` | Pure-stdlib GET-only loopback dashboard (SQLite `?mode=ro`, HTTP 405 on writes). `server.ts` kept reversible in repo if manual fixes are ever needed. |
 | **Active `v1.0.0-rc` Specs** | `docs/AIRFILE/` | Canonical vault notes, `22.sql` DDL, Recommendations, SOPs, Historical archive. |
 
 ### Verified Local & CI Test Suites
@@ -332,10 +335,10 @@ Full enforceable SOPs, unintended consequences, and third-party matrix: [`Polici
 
 ## 11. 18 Prioritized Recommended Next Actions
 
-1. **Let the active HPE `OAISYS1` iLO firmware update finish** cleanly without interruption *(Kevin — Hardware)*.
+1. **Wait until hardware maintenance / firmware prerequisites on `OAISYS1` finish** cleanly before running live diagnostics *(Kevin — Hardware)*.
 2. **Execute P0 security hardening (`17`)**: 2FA on all accounts, secret vaulting, split `rokbot`, harden `UGREENlink` *(Kevin / Cody — P0)*.
 3. **Verify Neon PostgreSQL server version (`SELECT version();`)** and confirm separate `bam-registry` (48 tables) vs `bam_pipeline` (26 tables) DBs *(Kevin / Ops — P0)*.
-4. **Sign off on the 8 clarifying questions in §12** (especially 5-digit `TT-ID`, Hetzner vs LAN-first HP VM 102, `GRADED`, `BIZ-`) *(Kevin)*.
+4. **Review `NASID-Proposed-Draft-v0.1.md`** (§6 open choices) before implementing `NASID` code/counters *(Kevin)*.
 5. **Run read-only Live USB forensic triage on `OAISYS1`** (`hp-disk-triage-*.txt`, `MSDM`, RAID vs HBA IT-mode, SMART, byte sampling) *(Kevin + Ops)*.
 6. **Preserve anything recoverable from `OAISYS1`** to `bamnas` with SHA-256 manifest before any disk test/wipe *(Ops)*.
 7. **Complete `OAISYS1` diagnostic stress suite & install Proxmox VE** (VMs 101 Paperless, 102 `bam-pipeline`/`id_service`, 103 Ollama, 104 WebODM) *(Ops — Approval Gate)*.
@@ -353,13 +356,8 @@ Full enforceable SOPs, unintended consequences, and third-party matrix: [`Polici
 
 ---
 
-## 12. Open Questions Requiring Your Clarification
+## 12. Decisions Locked (`2026-12-28`) & Open Draft Items
 
-1. **Fixed 5-digit `TT{L}{NNNNN}` (2.6M, zero rollover) before ID #1**, or keep 19-char `TT{L}{NNNN}` (259,999, sort by DB `seq_val`)?
-2. **`id_service` primary host:** Hetzner primary (+ pre-leased `sequence_block` on HP VM 102) vs. LAN-first HP VM 102 primary?
-3. **Add `'GRADED'`** to `ids.document_version.status` (19 tokens) and allow `is_final = true`?
-4. **Approve `BIZ-{CAT3}-{NNNNNNN}-{C}`** for `biz.item` non-media NAS inventory, or UUIDv7 only?
-5. **OPRA holidays & year rollover:** Exclude NJ state holidays on the 7-business-day clock? **UTC** or **ET** on New Year's Eve?
-6. **Bun review console (`server.ts`):** Keep & add auth, or retire in favor of Lightroom + Obsidian + Paperless?
-7. **Cloud AI fallback:** Local Ollama only for everything, or allow Cloud AI Gateway for public-cleared non-sensitive media?
-8. **PR #17 migration:** OK to replace `prep.py:build_pp_id` / `st_mtime` and `catalog.py:mint_pp_ids` in the next PR?
+- **1A–8A:** All resolved and recorded in §6 above (`TT{L}{NNNNN}`, LAN-first HP VM 102, `'GRADED'`, NJ holidays, `ET` year prefix / `UTC` DB, GET-only dashboard + reversible `server.ts`, hybrid public-cleared cloud AI gate, PR #17 & `mtime` migration).
+- **Still open for Kevin's review:** Finalize the 6 design choices in [`NASID-Proposed-Draft-v0.1.md`](docs/AIRFILE/v1.0.0-rc-review/NASID-Proposed-Draft-v0.1.md) before any `NASID` code/counter is implemented.
+- **Deferred code hygiene:** Flipping `airfile/bamid.py` default `AIRFILE_CHECK_ALGO` from `crc32_mod26` → `iso7064_mod37_36` (once legacy CRC-32 test fixtures migrate) and confirming `HUMAN_ADMIN` (`bamadmin` vs `KevinBaron`) in `airfile/deletion.py`.

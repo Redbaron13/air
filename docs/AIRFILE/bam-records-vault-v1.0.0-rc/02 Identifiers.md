@@ -13,7 +13,7 @@ Back to [[00 Start Here]]
 > [!IMPORTANT]
 > **v1.0.0-rc Rules Applied Across This Note (See [[28 v0.9.1 Revision Rationale and Change Summary]]):**
 > - **Check algorithm:** **ISO 7064 Mod 37,36** (pure `0-9A-Z`, 100% single-char typo detection) across `TT-ID`, `WEBID`, `DOCID`, `ORQ`, `OPR`, `ARC`, and `CKO`. Verified examples: `TTA0001-H4C7E3S3E-Q`, `TTA0002-H4CF5KZNW-N`, `W-7KQ2M9XD-T`, `DOC-0000001-A`, `ARC-2026-00001-Z`, `CKO-3VJ8T4RP-M`. *(Supersedes v0.9 CRC-32 mod 26/36.)*
-> - **`TT-ID`:** `TT{L}{NNNN}-{VVV}{RRRRRR}-{C}` (19 chars, natural A–Z sort, opaque 3-char Crockford `VVV`, neighbor rule dropped, `259,999` cap, rollover `TT{L}{NNNNN}` at 80%).
+> - **`TT-ID` (Decision 1A):** `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}` (20 chars, fixed 5-digit, natural A–Z sort, opaque 3-char Crockford `VVV`, neighbor rule dropped, `2,599,999` cap, zero rollover).
 > - **`TMP`:** **Deprecated for new media** (legacy crosswalk only; `TT-ID` is sole pre-master ID).
 > - **Website `PPID`:** `SEQ` expanded to **6 digits** (`000001–999999`); `ROLE` = `B` (Before), `A` (After) — no slash; `SHOOT` = **1-hour slots × 4** (max 4 visits/hr + `capture_utc` in DB, **NO `mtime` fallback**); unified `_1920w` / `_1080p` / `_thumb` / `_proof` renditions; `id_service` delegated minting.
 > - **`CLIENT5`:** `{CLIENT5}-[{JOB}-]{DELIV4}[-S{NN}]_{SEQ}.{ext}`, `DELIV4` per client, 5-digit seq pad always, 30-day link.
@@ -85,7 +85,7 @@ def check_char(id_without_check: str) -> str:
         p = (t * 2) % 37
     return _ALPHA[(37 - p) % 36]
 
-assert check_char("TTA0001-H4C7E3S3E") == "Q"   # TTA0001-H4C7E3S3E-Q
+assert check_char("TTA00001-H4C7E3S3E") == "B"  # TTA00001-H4C7E3S3E-B
 assert check_char("TTA0002-H4CF5KZNW") == "N"   # TTA0002-H4CF5KZNW-N
 assert check_char("W-7KQ2M9XD") == "T"          # W-7KQ2M9XD-T
 assert check_char("W-M4TR8ZB2") == "H"          # W-M4TR8ZB2-H
@@ -98,7 +98,7 @@ assert check_char("ARC-2026-00002") == "X"      # ARC-2026-00002-X
 assert check_char("CKO-3VJ8T4RP") == "M"        # CKO-3VJ8T4RP-M
 ```
 
-ISO 7064 Mod 37,36 catches 100% of single-character substitutions and adjacent transpositions. It is typo detection, not integrity proof — **SHA-256** is the integrity check. *(Historical note: superseded v0.9 CRC-32 mod 26 produced `W-7KQ2M9XD-I`, `DOC-0000001-H`, `ORQ-26-0001-K`, `OPR-26-000001-I`, `ARC-2026-00001-K`, `CKO-3VJ8T4RP-W`; those are retained only as historical records of pre-v0.9.1 drafts.)*
+ISO 7064 Mod 37,36 catches 100% of single-character substitutions and ~99.84% (`1,258/1,260`) of adjacent transpositions (e.g., `TTA00001-H4C7E3SLM-U` and `TTA00001-H4C7E3SML-U` share check char `U`). It is typo detection, not integrity proof — **SHA-256** is the integrity check. *(Historical note: superseded v0.9 CRC-32 mod 26 produced `W-7KQ2M9XD-I`, `DOC-0000001-H`, `ORQ-26-0001-K`, `OPR-26-000001-I`, `ARC-2026-00001-K`, `CKO-3VJ8T4RP-W`; those are retained only as historical records of pre-v0.9.1 drafts.)*
 
 ## 3. Each ID in full
 
@@ -311,7 +311,7 @@ Sources: `docs/AIRFILE/Identifier-Repository.md` (effective Dec 12, 2026), `pipe
   - `{VVV}`: opaque 3-character Crockford base32 pipeline-version ID (looked up in the pipeline version table).
   - `{RRRRRR}`: 6 random Crockford base32 characters.
   - `-{C}`: **ISO 7064 Mod 37,36** check character (`0-9A-Z`). *(The Dec 21 opposite-type neighbor rule is dropped.)*
-- **Verified examples:** `TTA0001-H4C7E3S3E-Q`, `TTA0002-H4CF5KZNW-N`.
+- **Verified examples (fixed 5-digit, Decision 1A):** `TTA00001-H4C7E3S3E-B`, `TTA00002-H4CF5KZNW-V`.
 - **Purpose [K]:** sole pre-master ID tracking every item run through the BAM media pipeline (replacing deprecated `TMP`). An item already run keeps its `TT-ID`; no new `TT-ID` is issued for it.
 - **Minter:** `id_service` (Myra oversees and modifies if necessary [K, Dec 21 follow-up 6]).
 - **Relation to website PPIDs & WEBID:** a file can have a `TT-ID`, a `PPID`, and later an internal `WEBID` (and `CLIENT5` on client deliveries). Linked in the crosswalk, never renamed into each other.

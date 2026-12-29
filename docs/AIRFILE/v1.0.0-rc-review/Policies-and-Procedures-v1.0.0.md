@@ -13,7 +13,7 @@
 
 ### SOP-02: Single Minting Authority & Identifier Discipline
 - **Rule:** Only `id_service` (running `bamid` logic behind `sync.writer_lease` `fencing_epoch`) mints real IDs. Never open SQLite authority files over SMB. Never mint legacy `TMP-` or retired PR #17 `PP-DOC-...` labels.
-- **Check Digits:** All checked IDs (`TT-ID`, `WEBID`, `DOCID`, `ORQ`, `OPR`, `ARC`, `CKO`) use **ISO 7064 Mod 37,36** (`0-9A-Z`).
+- **Check Digits:** Target standard for all checked IDs (`TT-ID`, `WEBID`, `DOCID`, `ORQ`, `OPR`, `ARC`, `CKO`) is **ISO 7064 Mod 37,36** (`0-9A-Z`; 100% single-char substitution, ~99.84% adjacent transposition). *(Current implementation note: `airfile/bamid.py` still defaults `AIRFILE_CHECK_ALGO` to legacy `crc32_mod26` pending legacy test-fixture migration; set `AIRFILE_CHECK_ALGO=iso7064_mod37_36` until default flips.)*
 - **Offline Rule:** Devices with `may_mint_offline = true` may mint sequential IDs **only** from pre-leased non-overlapping `sync.sequence_block` ranges; random IDs minted offline stay `provisional` and must **never** be printed, labeled, or published until confirmed.
 
 ### SOP-03: API-First Paperless-ngx & Physical Paper Scanning
@@ -52,8 +52,8 @@
 
 ### SOP-09: Retention, Deletion Gate & Break-Glass Override
 - **Rule:** **Zero permanent archival destruction** until Rose's retention register exists **and** `roK` + **all 8 approvers** (`Lenny`, `Fin`, `Vera`, `Bob`, `Rex IT`, `Myra`, `Hector`, `Rose`) approve. Any single `no-go` blocks.
-- **Routine Scratch Cleanup:** Permitted after verified copy promotion + backup SHA-256 + recent pack-level readback (`ids.restore_verification`).
-- **Break-Glass Override:** Human **`bamadmin`** interactive session only (never `KevinBaron` routine login, never HTTP desk, never bots/service accounts), 3 exact warnings acknowledged in order, exact manifest-bound `BREAK-GLASS <manifest_sha256>` confirmation, logged immutably to `ids.deletion_audit`.
+- **Routine Scratch Cleanup:** Permitted after verified copy promotion + backup SHA-256 + recent readback (`ids.restore_verification`). *(Current code note: `airfile/deletion.py` currently requires **file-by-file** SHA-256 hashes, not pack-level.)*
+- **Break-Glass Override:** Target policy is human **`bamadmin`** interactive session only (never routine login, never HTTP desk, never bots/service accounts), 3 exact warnings acknowledged in order, exact manifest-bound `BREAK-GLASS <manifest_sha256>` confirmation, logged immutably to `ids.deletion_audit`. *(Current code note: `airfile/deletion.py` still sets `HUMAN_ADMIN = "KevinBaron"` pending final rename.)*
 
 ### SOP-10: P0 Access & Security Hygiene
 - 2FA enabled on `bamadmin`, `KevinBaron`, GitHub, Neon, Backblaze B2, and Cloudflare.
@@ -74,7 +74,7 @@
 | 5 | **Duplicate `K_Personal` storage bloat** | Paperless copies ingested files into `MEDIA_ROOT` | Index non-document/personal media in `biz.item` only; never point Paperless at `K_Personal` broadly. |
 | 6 | **Split-brain IDs during WAN blip or failover** | Two nodes racing to mint without fencing | `sync.writer_lease` (`fencing_epoch`) rejects stale writer; offline LAN minting uses disjoint `sync.sequence_block` ranges. |
 | 7 | **Silent ransomware / corruption expiring out of lock** | 30-day object lock is *shorter* than the 35-day restore-test window | Minimum **60–90 day** B2 object lock (fixes the v0.9 30-day gap). |
-| 8 | **Broken `TT-ID` sorting after item #259,999** | 20-char `TTA00001` sorts *before* 19-char `TTZ9999` under ASCII | Sort by DB `seq_val` column — or adopt fixed 5-digit `TT{L}{NNNNN}` before ID #1. |
+| 8 | **Broken `TT-ID` sorting after item #259,999** | 20-char `TTA00001` sorts *before* 19-char `TTZ9999` under ASCII | **Resolved (Decision 1A):** Fixed 5-digit `TT{L}{NNNNN}` (20 chars, `2,599,999` cap, zero rollover). |
 | 9 | **Accidental privacy/client leak via `WEBID` or GPS** | Public exports carrying internal IDs or raw drone EXIF | Unified `PPID` filenames on web, `CLIENT5` on deliveries, hard leak guards refusing `W-`/GPS/serials/MACs in public manifests. |
 | 10 | **Approval-gate paralysis on routine temp files** | Treating scratch/inbox cleanup like permanent archival destruction | Limit 8-approver gate strictly to **permanent archival destruction**; routine promoted scratch clears on automated verification. |
 
@@ -95,4 +95,4 @@
 | **UGREEN UGOS / SMB** | Durable RAID 1 Vol 2 + btrfs snapshots + `TimeMachine` share | Encrypted mounts may stay locked after reboot `[U]`; SMB `inotify` unreliable; Windows case-insensitivity clashes | Uppercase IDs, verify reboot mount persistence before HA standby role, never open SQLite over SMB. |
 | **macOS / Windows / Linux** | Uppercase ASCII IDs, `/` normalized UTF-8 NFC paths, SQLite local + HTTPS API | Windows reserved chars/path length limits; CRLF vs LF diffs | Enforce safe charset (`0-9A-Z-_.`), UTF-8 LF exports, Python stdlib CLI across all 3 OSes. |
 | **Tailscale** | Private encrypted mesh for `id_service`, SSH, RDP, and `OAISYS1` subnet route without public ports | If Tailscale auth expires on a headless box, remote access drops | Keep hardened `UGREENlink` / local LAN fallback; monitor node key expiry settings. |
-| **AI Tools (Ollama / Cloud AI / Agents)** | Local VM 103 Ollama keeps private/OPRA/medical docs air-gapped; EXIF telemetry stripped from AI writes so models cannot hallucinate GPS/serials | Vision model absent (`skip`) leaves alt-text blank; cloud AI leaks sensitive metadata if unguarded | Strict `cloud_b_allowed` & telemetry stripping; gate public release on human approval (`kevin_approved`). |
+| **AI Tools (Ollama / Cloud AI / Agents)** | Local VM 103 Ollama keeps private/OPRA/medical docs air-gapped; optional `azure`/`cf-ai-gateway` allowed **only** for public-cleared, GPS-stripped media (`assert_cloud_ai_allowed()`) | Vision model absent (`skip`) leaves alt-text blank; cloud AI leaks sensitive metadata if unguarded | Fail-closed Decision 7A guard (`allow_cloud_public=True`, `sensitivity='public'`, `cloud_b_allowed=True`, `clearance_status='cleared'`, `gps_stripped=True`). |

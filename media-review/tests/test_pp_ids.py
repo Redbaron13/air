@@ -25,14 +25,7 @@ class TestPpIds(unittest.TestCase):
             non_owner = subprocess.run([sys.executable, BIN, "--db-dir", td, "mint-ppid"], capture_output=True, text=True)
             self.assertEqual(non_owner.returncode, 4)
 
-            res = subprocess.run([sys.executable, BIN, "--db-dir", td, "mint-ppid", "--owner-myra", "--json"], check=True, capture_output=True, text=True)
-            data = json.loads(res.stdout)
-            self.assertEqual(data["minted"], 1)
-            self.assertTrue(data["items"][0]["pp_id"].startswith("PP-"))
-
-            repo_file = db_dir / "exports" / "identifier-repository.json"
-            self.assertTrue(repo_file.is_file())
-            repo = json.loads(repo_file.read_text(encoding="utf-8"))
-            self.assertEqual(repo["pp_prefix"], "PP")
-            self.assertEqual(repo["count"], 1)
-            self.assertTrue(repo["identifiers"][0]["pp_id"].startswith("PP-"))
+            # Decision 8A / N15: legacy PR #17 mint-ppid is retired even for owner
+            res = subprocess.run([sys.executable, BIN, "--db-dir", td, "mint-ppid", "--owner-myra", "--json"], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 4)
+            self.assertIn("retired", (res.stderr + res.stdout).lower())

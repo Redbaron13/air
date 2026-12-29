@@ -18,13 +18,13 @@
 - **Overall Impact:** Prevents catastrophic credential leak, unattributed admin edits, and cloud exposure of privileged/OPRA/medical records.
 - **Status:** **Approval Gate / Live Host Required** (cannot be done from repo).
 
-### Rank 2 — [P0 INFRA] Safe HPE `OAISYS1` iLO Wait → Read-Only Forensic Triage → Proxmox Cutover
-- **Problem / Evidence:** `31 HP Server Diagnostics and Proxmox Cutover Plan.md` confirms Proxmox VE is **not** yet installed on `OAISYS1` (`10.0.0.231`), and an **iLO firmware update is currently in progress**.
-- **Recommended Solution:** Wait for the iLO firmware update to finish cleanly → run Live USB **read-only** forensic triage (`dmidecode`, ACPI `MSDM`, RAID vs HBA/IT-mode, `lsblk` serials, `smartctl`, start/mid/end byte sampling) → preserve anything recoverable to `bamnas` with SHA-256 manifest → run full diagnostics → get explicit approval → install Proxmox VE (VMs 101 Paperless, 102 `bam-pipeline`/`id_service`, 103 Ollama, 104 WebODM).
+### Rank 2 — [P0 INFRA] Safe HPE `OAISYS1` Hardware Maintenance Wait → Read-Only Forensic Triage → Proxmox Cutover
+- **Problem / Evidence:** `31 HP Server Diagnostics and Proxmox Cutover Plan.md` confirms Proxmox VE is **not** yet installed on `OAISYS1` *(private LAN management IP redacted from public repo)*, and hardware/firmware prerequisites must complete before diagnostics.
+- **Recommended Solution:** Complete iLO firmware prerequisites cleanly → run Live USB **read-only** forensic triage (`dmidecode`, ACPI `MSDM`, RAID vs HBA/IT-mode, `lsblk` serials, `smartctl`, start/mid/end byte sampling) → preserve anything recoverable to `bamnas` with SHA-256 manifest → run full diagnostics → get explicit approval → install Proxmox VE (VMs 101 Paperless, 102 `bam-pipeline`/`id_service` PRIMARY, 103 Ollama, 104 WebODM).
 - **Alternate Option:** Keep `bamnas` + Hetzner as an interim 2-node pair (`id_service` + Paperless) and delay `OAISYS1` Proxmox migration until hardware checks finish.
 - **Why Recommended:** Protects any recoverable OS/data/licenses on `OAISYS1` drives, avoids bricking an active iLO flash, and decouples software development from hardware bring-up.
 - **Overall Impact:** Eliminates accidental data loss and establishes a reliable LAN compute host for Paperless, Ollama (air-gapped sensitive OCR/summaries), and WebODM.
-- **Status:** **Blocked on Active iLO Update / Human Approval** (do NOT touch `10.0.0.231` until update completes).
+- **Status:** **Blocked on Hardware Prerequisites / Human Approval** *(private IP redacted from public repo)*.
 
 ### Rank 3 — [P0 DATA INTEGRITY] Verify Live Neon PostgreSQL Version & Lock DB Boundary (`48`-table vs `26`-table)
 - **Problem / Evidence:** `22 Identifier Database Design.sql` defines **48 tables across 6 schemas** (`ids`, `priv`, `opra`, `biz`, `expired`, `sync`, requiring PG 15+ for `NULLS NOT DISTINCT`, `btree_gist`, `pgcrypto`), whereas `pipeline/sql/init_schema.sql` defines **26 `public.*` tables** (media analysis). Global env lists `DATABASE_URL_BAM_REGISTRY` (`bam-registry`, hyphen) and `DATABASE_URL_BAM_PIPELINE` (`bam_pipeline`, underscore), while `pipeline/adapters/database.py` only read `NEON_DATABASE_URL`.
@@ -48,7 +48,7 @@
 - **Alternate Option:** Keep PR #17 `PP-` generation temporarily behind a `LEGACY_PR17_MODE=1` flag and write rows only to `expired.retired_identifier`.
 - **Why Recommended:** Stopping `"PP-" + code` immediately prevents any new retired labels from polluting exports, while staging `prep.py`/`catalog.py` keeps existing PR #17 CI tests green until the fixture migration PR lands.
 - **Overall Impact:** Eliminates the three-way meaning collision on prefix `PP-`.
-- **Status:** **`repository.py` + regression test Applied in This PR**; `prep.py` & `catalog.py` remain **Next PR** (to avoid silently breaking existing CI fixtures).
+- **Status:** **Implemented in PR #20 (Decision 8A)** (`repository.py` v2 export, `prep.py` switched to 5-digit `TT-ID`, `catalog.py:mint_pp_ids()` retired with exit 4).
 
 ### Rank 5 — [P0 CODE CONFLICT] Remove `st_mtime` Fallback for `shoot_id` & Enforce `capture_utc`
 - **Problem / Evidence:** `media-review/RULES.md` Rule 7 explicitly instructed using file `mtime` / ingestion time when `capture_datetime` is missing, and `pipeline/air/prep.py:200` uses `source.stat().st_mtime`. Copied/synced files carry *copy dates*, corrupting `shoot_id` and even/odd-year encoding!
@@ -56,7 +56,7 @@
 - **Alternate Option:** Allow `mtime` only when explicitly tagged `time_source='mtime_unverified'` and excluded from `PPID` minting until human review.
 - **Why Recommended:** A corrupted `shoot_id` becomes permanently baked into public website URLs (`PP-...-NG636-...`); holding unknown dates prevents irreversible mislabeling.
 - **Overall Impact:** Guarantees accurate chronological shoot codes and prevents silent cross-year collisions.
-- **Status:** **`media-review/RULES.md` Scrubbed in This PR**; `prep.py:200` switch in **Next PR**.
+- **Status:** **Implemented in PR #20 (Decision 8A)** (`media-review/RULES.md`, `place_ids.py`, `places.py`, and `prep.py` no longer fall back to `mtime`/ingest time).
 
 ### Rank 6 — [P0 DATA SAFETY] Live Paperless-ngx Pre-Flight & `cutover_inventory` (Including Trash)
 - **Problem / Evidence:** Real `bamnas` Paperless version (`SHA-256` vs legacy `MD5` checksum migration `0016_sha256_checksums`), two unhealthy Windows staging containers, Tika/Gotenberg health, and real `cutover_inventory` ASN scan (incl. Trash) are all `[U]`.
@@ -72,7 +72,7 @@
 - **Alternate Option:** **LAN-first** — make HP Proxmox VM 102 primary and Hetzner standby #1 (keeps LAN writes zero-latency, but public website PPID requests queue if home ISP/power fails).
 - **Why Recommended:** Our `WriterLeaseSimulator` in `air-id-issuer-sandbox` proved pre-leased `sequence_block` ranges give you **both** benefits: 24/7 website/cloud availability on Hetzner **and** uninterrupted offline LAN minting on VM 102!
 - **Overall Impact:** Eliminates the NAS-only SMB bottleneck without risking split-brain counters.
-- **Status:** **Approval Gate + Stage 2 Build**.
+- **Status:** **Decision 2B Locked (LAN-first: HP Proxmox VM 102 PRIMARY → Hetzner Standby #1 → `bamnas` Standby #2)**; Stage 2 build pending.
 
 ### Rank 8 — [P1 SPEC GAP] `TT-ID` Post-`259,999` Rollover & ASCII Sort Anomaly
 - **Problem / Evidence:** `02` §3.23 warns at `>=80%` (`208,000`) and specifies rolling to `TT{L}{NNNNN}`, but our sandbox test proved **all three naive candidates** (`TTA00001` 20-char, `TT2A00001` 21-char, `TT260000` 20-char) sort **before** `TTZ9999-...` under ASCII string sorting!
@@ -80,7 +80,7 @@
 - **Alternate Option:** Keep 19-char `TT{L}{NNNN}` up to `259,999` and trigger manual rollover at 80% warning.
 - **Why Recommended:** Zero rollover complexity means zero chance of broken sort/lookup during peak season.
 - **Overall Impact:** Prevents broken lexicographic sorting when asset #260,000 arrives.
-- **Status:** **Clarification / Approval Gate** (before first real `TT-ID` is minted).
+- **Status:** **Implemented in PR #20 (Decision 1A)** — fixed 5-digit `TT{L}{NNNNN}` (20 chars, `2,599,999` cap) in `airfile/v1_ids.py` & `22.sql`.
 
 ### Rank 9 — [P1 SPEC GAP] Check-Digit Default Flip (`crc32_mod26` → `iso7064_mod37_36`) & CI Blind Spot
 - **Problem / Evidence:** `airfile/bamid.py:32` still defaults `AIRFILE_CHECK_ALGO` to `crc32_mod26`; `.github/workflows/airfile.yml` did **not** run `media-review/tests` or `AIRFILE_CHECK_ALGO=iso7064_mod37_36` tests.
@@ -104,7 +104,7 @@
 - **Alternate Option:** Drop `"graded"` and reuse `'REVIEW'` / `'DOCUMENTED'`.
 - **Why Recommended:** Adding `'GRADED'` is a 1-line non-breaking change honoring Kevin's explicit Dec 21 wording.
 - **Overall Impact:** Aligns SQL schema 1:1 with `02 Identifiers.md`.
-- **Status:** **Needs Kevin Confirmation** (1-line SQL patch ready on approval).
+- **Status:** **Implemented in PR #20 (Decision 3A)** — `'GRADED'` added to `22.sql` `ids.document_version.status` (19 tokens).
 
 ### Rank 12 — [P1 SPEC GAP] Confirm `biz.*` Business-Wide Registry ID Format
 - **Problem / Evidence:** `20 Protocol and Pipeline Scope.md` separates the NAS/business-wide registry (`biz.item`, `biz.item_link`) from BAM media IDs (`PPID`, `TT-ID`), but no ID format or issuer is chosen yet.
@@ -112,7 +112,7 @@
 - **Alternate Option:** Use UUIDv7 + SHA-256 only (no human-readable `BIZ-` ID).
 - **Why Recommended:** Short typed codes make spreadsheets, `K_Personal` non-document inventories, audio/music libraries, and Obsidian notes readable and typo-checked while staying 100% disjoint from `PP-`, `TT`, `W-`, `DOC-`, `OPR-`, `ORQ-`, `ARC-`, and `CKO-`.
 - **Overall Impact:** Completes the "one unified system" promise across *every* file type on `bamnas`.
-- **Status:** **Needs Kevin Approval**.
+- **Status:** **Decision 4A — Draft Saved (`NASID-Proposed-Draft-v0.1.md`), NOT implemented in code** pending Kevin's format review.
 
 ### Rank 13 — [P2 DATA MODEL] Freeze `shoot_id` Leap-Year & `I`/`O` Readability Rule + `#AA#` Generation
 - **Problem / Evidence:** `media-review/RULES.md:18` confirms `DD` is **0-indexed `A–Z` base-26** (`AA`=day 1, `NG`=day 345 Dec 11, `OA`=day 365, `OB`=day 366 leap year!). `media-review/lib/place_ids.py` generates `#AA#` (`202,800` uppercase codes) while `02` §3.18 highlighted alternating `4K2P` (`135,200`).

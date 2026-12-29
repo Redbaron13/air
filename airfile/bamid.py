@@ -12,7 +12,8 @@ import sys
 import tempfile
 import uuid
 import zlib
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pathlib import Path
 
 KINDS={'record':('DOC',7),'opra-request':('ORQ',4),'opra-record':('OPR',6),'archive':('ARC',5),'webid':('W',8),'checkout':('CKO',8),'media':('TMP',0)}
@@ -68,7 +69,8 @@ def allocate(c,kind,token):
             code=checked(prefix+'-'+''.join(secrets.choice(ALPHABET) for _ in range(width)))
             if not c.execute('SELECT 1 FROM issued WHERE code=?',(code,)).fetchone():break
     else:
-        year=datetime.now(timezone.utc).year
+        # Decision 5bA: business/legal ID year prefixes use America/New_York; DB timestamps stay UTC.
+        year=_eastern_now_year()
         scope=prefix if kind=='record' else f'{prefix}-{year}' if kind=='archive' else f'{prefix}-{year%100:02}'
         row=c.execute('SELECT n FROM counters WHERE scope=?',(scope,)).fetchone()
         n=(row[0] if row else 0)+1
@@ -77,6 +79,13 @@ def allocate(c,kind,token):
         c.execute('INSERT OR REPLACE INTO counters VALUES(?,?)',(scope,n))
     c.execute('INSERT INTO issued VALUES(?,?,?)',(token,kind,code))
     return code
+def _eastern_now_year(now_utc: datetime | None = None) -> int:
+    """Current year in America/New_York (falls back to fixed EST offset on NYE if tzdata is absent)."""
+    dt = now_utc or datetime.now(timezone.utc)
+    try:
+        return dt.astimezone(ZoneInfo("America/New_York")).year
+    except ZoneInfoNotFoundError:
+        return (dt - timedelta(hours=5)).year
 def initialize(c,identity):
     c.execute('PRAGMA journal_mode=WAL')
     c.executescript(DDL)

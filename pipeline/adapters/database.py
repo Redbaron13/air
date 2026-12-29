@@ -80,20 +80,24 @@ def select_database(environ=None) -> DatabaseSelection:
     return DatabaseSelection(provider, "postgres", url, env_var)
 
 
-def resolve_sync_url(*, neon: bool, environ=None) -> str | None:
+def resolve_sync_url(*, neon: bool, target_env: str | None = None, environ=None) -> str | None:
     """URL for the 26-table media-analysis journal sync.
 
-    Explicit Neon sync checks ``NEON_DATABASE_URL`` first, then the scoped
-    pipeline env vars ``DATABASE_URL_BAM_PIPELINE`` /
-    ``DATABASE_URL_BAM_PIPELINE_DEV``. It intentionally does NOT fall back to
-    ``DATABASE_URL_BAM_REGISTRY`` (reserved for the separate 48-table ID
-    authority database defined in ``22 Identifier Database Design.sql``).
+    Explicit Neon sync never falls back to ``DATABASE_URL_BAM_REGISTRY``
+    (reserved for the separate 48-table ID authority DB). When ``target_env``
+    (or ``AIR_DB_ENV``) is ``"prod"``, ``_DEV`` is never selected; when ``"dev"``,
+    production URLs are never selected.
     """
     env = _environ(environ)
     if neon:
+        mode = (target_env or env.get("AIR_DB_ENV") or "").strip().lower()
+        if mode == "prod":
+            return env.get("DATABASE_URL_BAM_PIPELINE") or env.get("NEON_DATABASE_URL") or None
+        if mode == "dev":
+            return env.get("DATABASE_URL_BAM_PIPELINE_DEV") or None
         return (
-            env.get("NEON_DATABASE_URL")
-            or env.get("DATABASE_URL_BAM_PIPELINE")
+            env.get("DATABASE_URL_BAM_PIPELINE")
+            or env.get("NEON_DATABASE_URL")
             or env.get("DATABASE_URL_BAM_PIPELINE_DEV")
             or None
         )

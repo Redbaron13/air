@@ -345,14 +345,14 @@ CREATE TABLE ids.site_slot_assignment (
 );
 
 -- =============================================================================
--- 10. TT-ID (v0.9.1: TT{L}{NNNN}-{VVV}{RRRRRR}-{C}, DAG lineage, strict D/V checks)
+-- 10. TT-ID (Decision 1A: fixed 5-digit TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}, 2,599,999 cap, zero rollover)
 -- =============================================================================
 CREATE TABLE ids.tt_item (
     id_uid                uuid PRIMARY KEY,
     family                text NOT NULL DEFAULT 'TT' CHECK (family = 'TT'),
     first_run_id          uuid NOT NULL,
     pipeline_stage        text NOT NULL,
-    seq_val               bigint NOT NULL UNIQUE CHECK (seq_val >= 1),
+    seq_val               bigint NOT NULL UNIQUE CHECK (seq_val BETWEEN 1 AND 2599999),
     seq_letter            text NOT NULL,
     version_id            char(3) NOT NULL REFERENCES ids.pipeline_version(version_id),
     random_part           char(6) NOT NULL CHECK (random_part ~ '^[0-9A-HJ-NP-TV-Z]{6}$'),
@@ -502,7 +502,7 @@ CREATE TABLE ids.document_version (
                         'WORKING_DRAFT','FINAL_DRAFT','DRAFT','REVIEW','FINAL',
                         'SUBMITTED','FILED','SIGNED','SERVED','PRODUCED',
                         'RECEIVED','PROCESSED','RESPONDED','DOCUMENTED',
-                        'EVID','COURT','SUPERSEDED','VOID'
+                        'GRADED','EVID','COURT','SUPERSEDED','VOID'
                     )),
     sha256          char(64) NOT NULL REFERENCES ids.content(sha256),  -- Original bytes (Paperless `checksum` if SHA-256 build)
     pdfa_sha256     char(64) CHECK (pdfa_sha256 ~ '^[0-9a-f]{64}$'),    -- OCR'd PDF/A bytes (Paperless `archive_checksum`)
@@ -666,7 +666,7 @@ CREATE TABLE sync.device (
 
 CREATE TABLE sync.writer_lease (
     lease_name      text PRIMARY KEY,            -- 'id_service_primary'
-    holder_id       text NOT NULL,               -- 'hetzner-primary' or 'bamnas-standby'
+    holder_id       text NOT NULL,               -- Decision 2B: 'hp-vm102-primary' | 'hetzner-standby-1' | 'bamnas-standby-2'
     fencing_epoch   bigint NOT NULL DEFAULT 1 CHECK (fencing_epoch >= 1),
     acquired_at     timestamptz NOT NULL DEFAULT now(),
     heartbeat_at    timestamptz NOT NULL DEFAULT now(),

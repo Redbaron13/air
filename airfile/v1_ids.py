@@ -1,8 +1,8 @@
 """AIR v1.0.0-rc canonical identifier module (zero external dependencies).
 
 Implements the scrubbed AIR v1.0.0-rc specification (`docs/AIRFILE/Start-Here.md`):
-- Check algorithm: ISO 7064 Mod 37,36 (pure 0-9A-Z, 100% single-char error detection).
-- TT-ID: `TT{L}{NNNN}-{VVV}{RRRRRR}-{C}` (19 chars, natural A->Z sort, opaque Crockford VVV).
+- Check algorithm: ISO 7064 Mod 37,36 (pure 0-9A-Z, 100% single-char substitution, ~99.84% adjacent transposition).
+- TT-ID: `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}` (20 chars, fixed 5-digit, 2,599,999 cap, natural A->Z sort, zero rollover).
 - Website PPID (merged 6-digit): `PP-{PROJ}-{LOC}-{SHOOT}-{ROLE}{SEQ6}[-F{NN}|-C{NN}][_{RENDITION}]`.
 - Standard check-digit IDs (`WEBID`, `DOCID`, `ORQ`, `OPR`, `ARC`, `CKO`) using Mod 37,36.
 - Client delivery filenames: `{CLIENT5}-[{JOB}-]{DELIV4}[-S{NN}]_{SEQ5}.{ext}` (no WEBID).
@@ -18,10 +18,10 @@ ALPHA36 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 ALPHA26 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 CROCKFORD32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
-TT_MAX_SEQ = 259_999  # TTA0001..TTZ9999 (TTA0000 reserved)
+TT_MAX_SEQ = 2_599_999  # TTA00001..TTZ99999 (TTA00000 reserved; fixed 5-digit per decision 1A)
 PPID_MAX_SEQ = 999_999
 
-TT_ID_RE = re.compile(r"^TT([A-Z])([0-9]{4})-([0-9A-HJ-NP-TV-Z]{3})([0-9A-HJ-NP-TV-Z]{6})-([0-9A-Z])$")
+TT_ID_RE = re.compile(r"^TT([A-Z])([0-9]{5})-([0-9A-HJ-NP-TV-Z]{3})([0-9A-HJ-NP-TV-Z]{6})-([0-9A-Z])$")
 WEBSITE_PPID_RE = re.compile(
     r"^PP-([A-Z0-9]{3,5})-([A-Z][0-9][A-Z][0-9]|[0-9][A-Z][0-9][A-Z]|[0-9][A-Z]{2}[0-9])-"
     r"([A-Z]{2}[0-9]{3}|[0-9][A-Z]{2}[0-9]{2}|[0-9]{6}-[0-9]{2})-([VSPMBATE])([0-9]{6})"
@@ -69,36 +69,36 @@ def with_check_mod37_36(stem: str) -> str:
 
 
 def encode_tt_seq(seq_val: int) -> tuple[str, str]:
-    """Encode 1..259999 -> (L, NNNN) sorting naturally A->Z."""
+    """Encode 1..2599999 -> (L, NNNNN) sorting naturally A->Z."""
     if seq_val < 1 or seq_val > TT_MAX_SEQ:
         raise ValueError(f"TT sequence out of range: {seq_val} (allowed 1..{TT_MAX_SEQ})")
-    letter_idx, num = divmod(seq_val, 10_000)
-    return ALPHA26[letter_idx], f"{num:04d}"
+    letter_idx, num = divmod(seq_val, 100_000)
+    return ALPHA26[letter_idx], f"{num:05d}"
 
 
-def decode_tt_seq(letter: str, nnnn: str) -> int:
-    return ALPHA26.index(letter) * 10_000 + int(nnnn)
+def decode_tt_seq(letter: str, nnnnn: str) -> int:
+    return ALPHA26.index(letter) * 100_000 + int(nnnnn)
 
 
 def mint_tt_id(seq_val: int, version_id: str, random_part: Optional[str] = None) -> str:
-    """Mint v1.0.0-rc TT-ID: `TT{L}{NNNN}-{VVV}{RRRRRR}-{C}` (19 chars)."""
+    """Mint v1.0.0-rc TT-ID: `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}` (20 chars, fixed 5-digit)."""
     vid = version_id.upper()
     if not re.fullmatch(r"[0-9A-HJ-NP-TV-Z]{3}", vid):
         raise ValueError(f"Invalid opaque pipeline version ID: {version_id!r}")
-    letter, nnnn = encode_tt_seq(seq_val)
+    letter, nnnnn = encode_tt_seq(seq_val)
     rand6 = (random_part or "".join(secrets.choice(CROCKFORD32) for _ in range(6))).upper()
     if not re.fullmatch(r"[0-9A-HJ-NP-TV-Z]{6}", rand6):
         raise ValueError(f"Invalid random part: {rand6!r}")
-    return with_check_mod37_36(f"TT{letter}{nnnn}-{vid}{rand6}")
+    return with_check_mod37_36(f"TT{letter}{nnnnn}-{vid}{rand6}")
 
 
 def validate_tt_id(tt_id: str) -> bool:
-    """Strictly validate v1.0.0-rc TT-ID (rejects TTA0000 and bad check chars)."""
+    """Strictly validate fixed 5-digit TT-ID (rejects TTA00000 and bad check chars)."""
     m = TT_ID_RE.fullmatch(tt_id)
     if not m:
         return False
-    letter, nnnn, _vid, _rand, _chk = m.groups()
-    if letter == "A" and nnnn == "0000":
+    letter, nnnnn, _vid, _rand, _chk = m.groups()
+    if letter == "A" and nnnnn == "00000":
         return False
     return iso7064_mod37_36_verify(tt_id)
 

@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from pipeline.air.identity import build_keyframe_id, build_temp_id, parse_temp_id, unique4
-from pipeline.air.pp_ids import build_pp_id
+from airfile.v1_ids import mint_tt_id
 from pipeline.air.journal import Journal
 from pipeline.air.paths import ensure_folders, journal_path
 from pipeline.air.tags import load_presets
@@ -159,6 +159,21 @@ def _store_original(root: Path, source: Path, digest: str) -> Path:
     return dest
 
 
+def _read_capture_timestamp(source: Path, kind: str) -> datetime | None:
+    """Read EXIF DateTimeOriginal for stills (Decision 8A: NO st_mtime fallback)."""
+    if kind == "still":
+        try:
+            from PIL import Image
+            with Image.open(source) as im:
+                exif = im.getexif()
+                raw = exif.get(36867) or exif.get(306)
+            if isinstance(raw, str) and raw.strip():
+                return datetime.strptime(raw.strip()[:19], "%Y:%m:%d %H:%M:%S")
+        except Exception:
+            return None
+    return None
+
+
 def scan(root: Path) -> dict:
     journal = init_library(root)
     input_root = root / "input"
@@ -198,9 +213,10 @@ def scan(root: Path) -> dict:
             )
             counts["duplicates"] += 1
             continue
-        captured = datetime.fromtimestamp(source.stat().st_mtime).replace(microsecond=0)
+        captured = _read_capture_timestamp(source, kind)
         token = unique4(digest, journal.taken_uniques())
-        temp_id = build_temp_id(kind, token, captured, subfolder, sequence)
+        # temp_id retains internal handle; never use file mtime as capture date (Decision 8A).
+        temp_id = build_temp_id(kind, token, captured or datetime(1970, 1, 1), subfolder, sequence)
         original_store = _store_original(root, source, digest)
         resize_path = None
         if kind == "still":
@@ -209,7 +225,10 @@ def scan(root: Path) -> dict:
         staged = _stage_name(root, temp_id, source.suffix.lower())
         shutil.copy2(source, staged)
         skip_reason = None if kind == "video" else "keyframes apply to video only"
-        pp_id = build_pp_id(kind, project=subfolder, shoot=captured.strftime("%y%m%d"), seq=sequence, sha256=digest, unique=token)
+        # Decision 1A/8A: prep issues fixed 5-digit TT-ID (NOT retired PR #17 PP-ID).
+        tt_seq = len(journal.assets()) + 1
+        tt_id = mint_tt_id(tt_seq, "001")
+        pp_id = None  # Merged 6-digit Website PPID is issued later via id_service.
         journal.insert_asset(
             {
                 "temp_id": temp_id,
@@ -221,8 +240,8 @@ def scan(root: Path) -> dict:
                 "byte_size": source.stat().st_size,
                 "subfolder": subfolder,
                 "sequence": sequence,
-                "captured_at": captured.isoformat(timespec="seconds"),
-                "workflow_state": "INGESTED",
+                "captured_at": captured.isoformat(timespec="seconds") if captured else None,
+                "workflow_state": "INGESTED" if captured else "NEEDS_TIMESTAMP_REVIEW",
                 "skip_reason": skip_reason,
                 "resize_path": str(resize_path) if resize_path else None,
                 "staging_path": str(staged),
@@ -231,17 +250,17 @@ def scan(root: Path) -> dict:
         )
         journal.add_history(temp_id, source.name, staged.name)
         journal.register_identifier(
-            pp_id,
-            "pp_id",
-            pp_id,
+            tt_id,
+            "tt_id",
+            tt_id,
             temp_id=temp_id,
             sha256=digest,
-            metadata={"original_name": source.name, "media_kind": kind, "subfolder": subfolder},
+            metadata={"original_name": source.name, "media_kind": kind, "subfolder": subfolder, "time_source": "exif" if captured else "unknown"},
         )
         journal.register_identifier(
             temp_id,
             "temp_id",
-            pp_id,
+            tt_id,
             temp_id=temp_id,
             sha256=digest,
             metadata={"original_name": source.name, "media_kind": kind},

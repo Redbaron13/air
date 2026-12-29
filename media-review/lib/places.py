@@ -115,12 +115,15 @@ def _assign_shoot(conn, location_id: str, fields: dict) -> None:
         return
     if explicit:
         ids.validate_shoot_id(explicit)
-        moment = ids.resolve_timestamp(fields.get("capture_datetime"), fields.get("file_path"), fields.get("reviewed_at") or C.utc_now())
-        _remember_shoot(conn, location_id, explicit, moment.year)
+        moment = ids.resolve_timestamp(fields.get("capture_datetime"))
+        year = moment.year if moment is not None else ids.calendar_year(C.utc_now())
+        _remember_shoot(conn, location_id, explicit, year)
         return
-    moment = ids.resolve_timestamp(fields.get("capture_datetime"), fields.get("file_path"), fields.get("reviewed_at") or C.utc_now())
-    if not fields.get("capture_datetime"):
-        fields["capture_datetime"] = moment.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    moment = ids.resolve_timestamp(fields.get("capture_datetime"))
+    if moment is None:
+        # Decision 8A: do NOT invent a shoot_id from file mtime or ingestion time.
+        fields["shoot_id"] = None
+        return
     rows = _dated_rows(conn, location_id)
     moments = [ids.parse_capture(row["capture_datetime"]) for row in rows] + [moment]
     codes = ids.shoot_ids_for_moments(moments)

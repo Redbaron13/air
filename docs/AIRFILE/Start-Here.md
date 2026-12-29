@@ -22,6 +22,7 @@ Open `AIRFILE` as an Obsidian vault. Only **active v1.0.0-rc documents** are lin
 | **Review SOP for Myra** (no `mtime` fallback, LR triage reuse, backup reviewer) | [24 Compiled ID Review Guidance for Myra](bam-records-vault-v1.0.0-rc/24%20Compiled%20ID%20Review%20Guidance%20for%20Myra.md) |
 | **Ranked Recommendations, Gap Resolutions & Roadmap** (Ranks 1–18, alternates & impact) | [Recommendations and Gap Resolution v1.0.0](v1.0.0-rc-review/Recommendations-and-Gap-Resolution-v1.0.0.md) |
 | **Policies, SOPs (1–10), Unintended Consequences & Software Matrix** | [Policies and Procedures v1.0.0](v1.0.0-rc-review/Policies-and-Procedures-v1.0.0.md) |
+| **`NASID` Proposed Draft (`v0.1-draft` — NOT implemented yet)** | [NASID Proposed Draft v0.1](v1.0.0-rc-review/NASID-Proposed-Draft-v0.1.md) |
 | **Read the full engineering audit & stress-test findings** | [BAM Pipeline Review Report](v1.0.0-rc-review/bam_pipeline_review_report.md) |
 | **Inspect or run the sandboxed prototype & unit tests** (11/11 passing) | [`v1.0.0-rc-review/bam_sandbox/`](v1.0.0-rc-review/bam_sandbox/) |
 
