@@ -371,12 +371,18 @@ class NasRegistry:
         return dict(self.conn.execute("SELECT * FROM catids WHERE catid=?", (cid,)).fetchone())
 
     def list_owners(self, include_inactive: bool = False) -> list[dict[str, Any]]:
-        sql = "SELECT * FROM owners" + ("" if include_inactive else " WHERE active=1") + " ORDER BY owner_code"
-        return [dict(r) for r in self.conn.execute(sql).fetchall()]
+        if include_inactive:
+            rows = self.conn.execute("SELECT * FROM owners ORDER BY owner_code").fetchall()
+        else:
+            rows = self.conn.execute("SELECT * FROM owners WHERE active=1 ORDER BY owner_code").fetchall()
+        return [dict(r) for r in rows]
 
     def list_catids(self, include_inactive: bool = False) -> list[dict[str, Any]]:
-        sql = "SELECT * FROM catids" + ("" if include_inactive else " WHERE active=1") + " ORDER BY catid"
-        return [dict(r) for r in self.conn.execute(sql).fetchall()]
+        if include_inactive:
+            rows = self.conn.execute("SELECT * FROM catids ORDER BY catid").fetchall()
+        else:
+            rows = self.conn.execute("SELECT * FROM catids WHERE active=1 ORDER BY catid").fetchall()
+        return [dict(r) for r in rows]
 
     # --- Original M1 Registration & Tagging ---
     def _next_seq(self, file_type: str) -> int:

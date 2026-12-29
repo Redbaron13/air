@@ -24,7 +24,7 @@
     "airfile/managed.py": "a8b5997545093a4938c5e5f9102051c4bce20e22474e72f86399214ee143b3da",
     "airfile/media_bridge.py": "d81a78e5c483d78a23dd16d657855a52ad5df0a7c0aa6812ecb33834a1d950a1",
     "airfile/media_ids.py": "9e28ae97303cf7e79e42175809e7bf3ea9a7b3098f9960f64d888404c84ba4af",
-    "airfile/nasid.py": "de76ab8bceebda25efcfa19d8130b4837718b8b283f79ffb7f4badf57522fc41",
+    "airfile/nasid.py": "49cc18f99c7a1860d86f2e9eb2fc08ed851681cac702a7969419e5bea9b14cda",
     "airfile/opra_calendar.py": "4fa335bbc94f2465cf8faf17da2a45e017b6a414dc61b4789889ce71f6019313",
     "airfile/opra_console.py": "6a154a441acfc8858ab57c01b9ad7ac6b7f529aeaf5138efb6d5d9ba7753e71a",
     "airfile/paperless.py": "09dfc2e7a79d43249539ee349797311a1be325a586118217dd17597b9ebc1d29",
