@@ -5,6 +5,7 @@
     "airfile/Start-AIRFILE.command": "a205f8d1397de2b9d54a6461555fae522279bb7bd6b10c8b7a968ea813ebf16e",
     "airfile/acceptance_paired.py": "ce46b39e0d99ecf880ad3a756de5e9f02dd75320fda89868a8640d67aef38cd8",
     "airfile/airfile.py": "010dd966c4f9eaff35f9978e94289d68fd4766b44650151f37bc395bec27427f",
+    "airfile/airid.py": "1745bd623a6e989eee09bdd5d802f88a89b716c4125a02919ee2c16cc312cf9c",
     "airfile/bamid.py": "c69d3a3caaa0a8d5de2e3cadeed337b253011e5a94166bf58b87e760689605da",
     "airfile/cold.py": "ab9aa0b986c513ed1498d381ab337ccbfe542fb9dd8d8262733d49cb513ea855",
     "airfile/compose.staging.yaml": "72baa79386ef455f457f32e3a46e41ff68a833ecb1ba6efd211c51b88235bbcb",

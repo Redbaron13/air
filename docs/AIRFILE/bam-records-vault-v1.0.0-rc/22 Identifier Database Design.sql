@@ -188,7 +188,7 @@ CREATE TABLE ids.identifier (
     id_value        text NOT NULL,
     id_norm         text NOT NULL CHECK (id_norm = upper(id_norm)),
     family          text NOT NULL
-                    CHECK (family IN ('TT','TMP','WEBID','PPID','IVID','DERIV','JOB','DSET','CKO','ARC','DOCID','ORQ','OPR','CLIENT')),
+                    CHECK (family IN ('TT','TMP','WEBID','PPID','IVID','DERIV','JOB','DSET','CKO','ARC','DOCID','ORQ','OPR','CLIENT','AIRID')),
     format_id       bigint NOT NULL REFERENCES ids.id_format(format_id),
     sha256          char(64) REFERENCES ids.content(sha256),
     sensitivity     text NOT NULL DEFAULT 'general'
@@ -376,6 +376,27 @@ CREATE TABLE ids.tt_item (
 );
 CREATE UNIQUE INDEX tt_unique_family_label
     ON ids.tt_item (family_root_uid, relation_label) WHERE relation_label IS NOT NULL;
+
+-- =============================================================================
+-- 10b. AIRID (`AIR-`) — system-wide universal file/record ID across entire Baron RMS
+--      Format: AIR-{UUID8}-{C}-{LL}{NNNN} (21 chars; AA0001..ZZ9999; 6,759,999 cap)
+--      Boundary: AIRID = entire Baron RMS; NASID (`biz.*`) = `bamnas` drive ONLY.
+-- =============================================================================
+CREATE TABLE ids.air_record (
+    id_uid          uuid PRIMARY KEY,
+    family          text NOT NULL DEFAULT 'AIRID' CHECK (family = 'AIRID'),
+    seq_val         bigint NOT NULL UNIQUE CHECK (seq_val BETWEEN 1 AND 6759999),
+    uuid8           char(8) NOT NULL CHECK (uuid8 ~ '^[0-9A-F]{8}$'),
+    check_char      char(1) NOT NULL CHECK (check_char ~ '^[0-9A-Z]$'),
+    segment_letters char(2) NOT NULL CHECK (segment_letters ~ '^[A-Z]{2}$'),
+    segment_num     char(4) NOT NULL CHECK (segment_num ~ '^[0-9]{4}$'),
+    location_kind   text NOT NULL,
+    location_ref    text NOT NULL,
+    nasid           text,
+    CHECK (NOT (segment_letters = 'AA' AND segment_num = '0000')),
+    FOREIGN KEY (id_uid, family) REFERENCES ids.identifier(id_uid, family)
+);
+CREATE INDEX air_record_nasid_idx ON ids.air_record (nasid) WHERE nasid IS NOT NULL;
 
 -- =============================================================================
 -- 11. LEGACY TMP (deprecated for new media in v0.9.1) & AIRFILE MEDIA TABLES
@@ -834,7 +855,7 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA ids TO id_service;
 GRANT USAGE ON SCHEMA ids, biz TO id_reader;
 GRANT SELECT ON ids.lookup, ids.id_format, ids.pipeline_version, ids.project_code,
                 ids.place, ids.shoot, ids.website_ppid, ids.site_slot, ids.site_slot_assignment,
-                ids.derivative, ids.ivid, ids.tt_item, ids.webid, ids.job TO id_reader;
+                ids.derivative, ids.ivid, ids.tt_item, ids.air_record, ids.webid, ids.job TO id_reader;
 GRANT SELECT ON biz.item_lookup, biz.owner, biz.catid TO id_reader;
 
 -- id_sync: applies offline sync deltas only

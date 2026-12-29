@@ -6,7 +6,7 @@
 > - **Start Here (Active Specs):** [`docs/AIRFILE/Start-Here.md`](docs/AIRFILE/Start-Here.md)
 > - **Ranked Recommendations & Gap Resolutions (1–18):** [`Recommendations-and-Gap-Resolution-v1.0.0.md`](docs/AIRFILE/v1.0.0-rc-review/Recommendations-and-Gap-Resolution-v1.0.0.md)
 > - **Policies & SOPs (SOP-01 to SOP-10) + Software Matrix:** [`Policies-and-Procedures-v1.0.0.md`](docs/AIRFILE/v1.0.0-rc-review/Policies-and-Procedures-v1.0.0.md)
-> - **Database DDL (48 tables, 6 schemas):** [`22 Identifier Database Design.sql`](docs/AIRFILE/bam-records-vault-v1.0.0-rc/22%20Identifier%20Database%20Design.sql)
+> - **Database DDL (53 tables, 6 schemas):** [`22 Identifier Database Design.sql`](docs/AIRFILE/bam-records-vault-v1.0.0-rc/22%20Identifier%20Database%20Design.sql)
 > - **Master Topology & Conflicts:** [`30 Master Architecture`](docs/AIRFILE/bam-records-vault-v1.0.0-rc/30%20Master%20Architecture%2C%20Conflict%20Audit%20and%20Network%20Topology.md) · **HP/Proxmox Cutover:** [`31 HP Server Cutover`](docs/AIRFILE/bam-records-vault-v1.0.0-rc/31%20HP%20Server%20Diagnostics%20and%20Proxmox%20Cutover%20Plan.md)
 > - **Historical Archive (Superseded PR #17 / v0.8–v0.9):** [`docs/AIRFILE/Historical/Changelog-Index.md`](docs/AIRFILE/Historical/Changelog-Index.md)
 
@@ -47,7 +47,7 @@ flowchart TB
         ST["Atomic Sealed Staging (KEY.partial -> KEY.ready)"]
         HASH["SHA-256 Fixity & Exact-Dup Gate (D1 / S2 / O1)"]
         IDS["id_service (bamid logic, ISO 7064 Mod 37,36)<br/>HP VM 102 Primary -> Hetzner Standby #1 -> bamnas #2"]
-        PG_ID[("Neon Postgres: bam-registry<br/>48 tables / 6 schemas<br/>ids · priv · opra · biz · expired · sync")]
+        PG_ID[("Neon Postgres: bam-registry<br/>53 tables / 6 schemas<br/>ids · priv · opra · biz · expired · sync")]
         PG_AN[("Neon Postgres: bam_pipeline<br/>26 tables (media analysis & R2 receipts)")]
         AUD["Immutable SHA-256 Audit Hash Chain<br/>(ids.audit_log + events)"]
     end
@@ -84,7 +84,7 @@ flowchart LR
     MAC["Mac / PC Workstations<br/>(SQLite cache + outbox + LR Classic)"] -->|"Tailscale HTTPS"| HZ["Hetzner Server<br/>Public Website + id_service STANDBY #1"]
     MAC -->|"SMB RO (G_OriginalMedia) / Staging Drop"| NAS["bamnas (UGREEN UGOS, 2x16 TB RAID 1)<br/>Durable Storage + id_service STANDBY #2"]
     MAC -->|"Tailscale / LAN"| HP["HPE OAISYS1 (Proxmox VE — pending cutover)<br/>VM 101 Paperless · VM 102 bam-pipeline/id_service PRIMARY<br/>VM 103 Ollama (Air-gapped AI) · VM 104 WebODM"]
-    HZ & HP & NAS -->|"TLS + Role RBAC"| NEON[("Neon PostgreSQL<br/>bam-registry (48) & bam_pipeline (26)")]
+    HZ & HP & NAS -->|"TLS + Role RBAC"| NEON[("Neon PostgreSQL<br/>bam-registry (53) & bam_pipeline (26)")]
     NAS -->|"Encrypted restic (>=60-90d lock)"| B2["Backblaze B2 (Disaster B)"]
     NAS -->|"Weekly Priorities 1-4"| COLD["5 TB Interim Cold Drive B3"]
     HZ -->|"SigV4 Public Derivatives Only"| R2["Cloudflare R2 + CDN"]
@@ -135,7 +135,7 @@ Every identifier and integrity control in AIR solves a **specific real-world fai
 | Primitive | Where Used | Security / Reliability Property | Why It Fits Your Workflow |
 | :--- | :--- | :--- | :--- |
 | **SHA-256 (256-bit digest)** | `content_id`, `manifest.sha256`, `pdfa_sha256`, `plan_id`, `audit_log` | Collision-resistant content fingerprint ($2^{128}$ birthday bound); 1-bit flip changes ~50% of output bits | Deduplicates exact files across SD cards/drives/clouds, proves bit-rot didn't occur, and binds Paperless OCR PDF/A separately from original scans. |
-| **ISO 7064 Mod 37,36** | Trailing `-C` on `TT-ID`, `WEBID`, `DOCID`, `ORQ`, `OPR`, `ARC`, `CKO` | **100%** single-char substitutions; **~99.84%** (`1,258/1,260`) adjacent transpositions over `0–9A–Z` *(e.g. `TTA00001-H4C7E3SLM-U` vs `TTA00001-H4C7E3SML-U` share check `U`)* | Catches manual typing/OCR misreads on paper labels, emails, and support tickets *before* hitting the database. Replaces weaker CRC-32 mod 26. |
+| **ISO 7064 Mod 37,36** | Trailing `-C` on `TT-ID`, `WEBID`, `DOCID`, `ORQ`, `OPR`, `ARC`, `CKO`, `NASID`, and split `-C-` on `AIRID` | **100%** single-char substitutions; **~99.84%** (`1,258/1,260`) adjacent transpositions over `0–9A–Z` *(e.g. `TTA00001-H4C7E3SLM-U` vs `TTA00001-H4C7E3SML-U` share check `U`)* | Catches manual typing/OCR misreads on paper labels, emails, and support tickets *before* hitting the database. Replaces weaker CRC-32 mod 26. |
 | **CSPRNG + Crockford Base32** | `WEBID` (`8` chars), `CKO` (`8`), `TT-ID` random tail (`6`), `CLIENT5` (`5`), `DELIV4` (`4`) | Unpredictable IDs; excludes lookalikes **`I`, `L`, `O`, `U`** (no `1/I/L`, `0/O` confusion) | Prevents enumerating client deliveries or guessing private IDs, while staying readable over phone/email. |
 | **RFC 9562 UUIDv7** | `IntakeTag`, `run_id`, `request_id`, internal PKs | 48-bit millisecond timestamp + 74 random bits; **globally unique offline** + B-tree-friendly sort | Any laptop/scanner can stamp arrivals offline with zero server coordination and near-zero index fragmentation. |
 | **SHA-256 Hash Chain** | `ids.audit_log` (`prev_hash` → `row_hash`) + advisory lock | Tamper-evident append-only ledger; altering any historical row breaks every subsequent hash | Gives forensic proof for legal/OPRA/retention audits without requiring blockchain infrastructure. |
@@ -232,8 +232,9 @@ erDiagram
 | **`ORQ`** | `ORQ-YY-NNNN-C` | `ORQ-26-0001-J` | Mod 37,36 · `9,999/yr` | Isolated OPRA request (`opra.*` schema, 7-business-day clock). |
 | **`OPR`** | `OPR-YY-NNNNNN-C` | `OPR-26-000001-4` | Mod 37,36 · `999,999/yr` | One per received OPRA production (Dec 11 Option B / N2). |
 | **`ARC`** | `ARC-YYYY-NNNNN-C` | `ARC-2026-00001-Z` | Mod 37,36 · `99,999/yr` | Sealed archive package (90d+ post-done) or unopened legacy container. |
-| **`NASID`** *(draft only — NOT implemented)* | `{OWNER}-{CAT}-{T}-{UUID6}-{SEQ6}-{C}` | `KB-TAX-D-A7C3E1-000001-<C>` | **Proposed Draft** | NAS-wide non-media inventory (`K_Personal`, audio, installers) — see [`NASID-Proposed-Draft-v0.1.md`](docs/AIRFILE/v1.0.0-rc-review/NASID-Proposed-Draft-v0.1.md). |
-| *Retired* | `TMP-...`, PR #17 `PP-DOC-...`, `REC-...` | *(do not mint)* | Read-only `expired` | Kept strictly for legacy crosswalks; never emitted for new items (`repository.py` fixed in this PR). |
+| **`AIRID` (`AIR-`)** | `AIR-{UUID8}-{C}-{LL}{NNNN}` (21 chars) | `AIR-5F86A1E4-9-AA0001` *(rollover `AIR-5F86A1E4-G-AB0000`)* | Mod 37,36 (split) · `6,759,999` | **System-wide** universal ID across the entire Baron RMS (`bamnas`, Mac/PC, SD cards, Paperless, cold drives, clouds, B2, R2). Natural A→Z 10,000-file segments (`AA0001..ZZ9999`; `AA0000` reserved). |
+| **`NASID`** | `N-{T}-{UUID6}-{SEQ6}-{C}` | `N-D-A7C3E1-000001-<C>` | Mod 37,36 · `999,999`/type | Strictly for durable files stored on **`bamnas` only** (`biz.*`, paired with `CATID` tags like `TAX-TY25`, `SHU-INDL7550`, `RBR`, `WBRB`). Does **not** replace `AIRID` or domain IDs. |
+| *Retired* | `TMP-...`, PR #17 `PP-DOC-...`, `REC-...` | *(do not mint)* | Read-only `expired` | Kept strictly for legacy crosswalks; never emitted for new items. All other IDs above remain **100% active**. |
 
 ---
 
@@ -264,7 +265,8 @@ erDiagram
 1. **Decision 1A — Fixed 5-digit `TT{L}{NNNNN}` *(IMPLEMENTED)*** — `20` chars, **`2,599,999`** cap, zero rollover (replaces `TT{L}{NNNN}` in `airfile/v1_ids.py` + `22.sql`).
 2. **Decision 2B — LAN-first `id_service` *(LOCKED)*** — **HP Proxmox VM 102 PRIMARY** → Hetzner Standby #1 → `bamnas` Standby #2 (`sync.writer_lease` `fencing_epoch`).
 3. **Decision 3A — `'GRADED'` status *(IMPLEMENTED)*** — added to `22.sql` `ids.document_version.status` (19 tokens; finalizable).
-4. **Decision 4A — `NASID` *(DRAFT ONLY — NOT IMPLEMENTED)*** — replaces placeholder `BIZ-`; see [`NASID-Proposed-Draft-v0.1.md`](docs/AIRFILE/v1.0.0-rc-review/NASID-Proposed-Draft-v0.1.md) for Kevin's review before writing code/counters.
+4. **Decision 4A — `NASID` & `CATID` `v1.0` *(IMPLEMENTED in PR #21)*** — `N-{T}-{UUID6}-{SEQ6}-{C}` strictly for `bamnas`-stored files (`airfile/nasid.py`, `tools/catid_admin.py`, 4 `biz.*` tables in `22.sql`).
+5. **AIRID (`AIR-`) *(IMPLEMENTED in PR #21)*** — `AIR-{UUID8}-{C}-{LL}{NNNN}` (21 chars, split ISO 7064 Mod 37,36, 10,000-file natural A→Z segments, `6,759,999` cap) for the **entire Baron RMS** (`airfile/airid.py`, `ids.air_record` in `22.sql` → **53 tables total**). All other domain IDs remain **100% active**.
 5. **Decision 5aA — NJ Holiday OPRA Calendar *(IMPLEMENTED)*** — `config/nj_holidays.json` + `airfile/opra_calendar.py` exclude Sat/Sun and configured NJ holidays.
 6. **Decision 5bA — `America/New_York` Year Prefix *(IMPLEMENTED)*** — `ORQ`/`OPR`/`ARC` year prefixes use `ET` (`airfile/bamid.py`); all DB timestamps remain **UTC**.
 7. **Decision 6A — Read-Only Dashboard *(IMPLEMENTED)*** — `tools/readonly_dashboard.py` (GET-only, loopback, SQLite `?mode=ro`); write-enabled `server.ts` retired from default startup (**kept reversible** for manual fixes).
@@ -359,5 +361,4 @@ Full enforceable SOPs, unintended consequences, and third-party matrix: [`Polici
 ## 12. Decisions Locked (`2026-12-28`) & Open Draft Items
 
 - **1A–8A:** All resolved and recorded in §6 above (`TT{L}{NNNNN}`, LAN-first HP VM 102, `'GRADED'`, NJ holidays, `ET` year prefix / `UTC` DB, GET-only dashboard + reversible `server.ts`, hybrid public-cleared cloud AI gate, PR #17 & `mtime` migration).
-- **Still open for Kevin's review:** Finalize the 6 design choices in [`NASID-Proposed-Draft-v0.1.md`](docs/AIRFILE/v1.0.0-rc-review/NASID-Proposed-Draft-v0.1.md) before any `NASID` code/counter is implemented.
-- **Completed in PR #21:** `airfile/bamid.py` now defaults `AIRFILE_CHECK_ALGO` to `iso7064_mod37_36` (and `allocate()` always mints ISO 7064); `airfile/deletion.py` uses `HUMAN_ADMIN = "bamadmin"` (keeping stricter file-by-file SHA-256 verification); `NASID & CATID v1.0` implemented in `airfile/nasid.py` + `tools/catid_admin.py`.
+- **Completed in PR #21:** `airfile/bamid.py` now defaults `AIRFILE_CHECK_ALGO` to `iso7064_mod37_36` (and `allocate()` always mints ISO 7064); `airfile/deletion.py` uses `HUMAN_ADMIN = "bamadmin"` (keeping stricter file-by-file SHA-256 verification); `NASID & CATID v1.0` implemented in `airfile/nasid.py` + `tools/catid_admin.py` (`bamnas`-only); **`AIRID` (`AIR-`)** implemented in `airfile/airid.py` + `ids.air_record` (**system-wide across the entire Baron RMS**, 53 tables total).

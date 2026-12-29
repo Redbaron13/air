@@ -46,7 +46,7 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
-      - name: Verify 48-table DDL, GRADED status, 5-digit TT-ID bounds, GiST & audit triggers
+      - name: Verify 53-table DDL, AIRID, NASID, GRADED status, 5-digit TT-ID bounds, GiST & audit triggers
         env:
           PGHOST: 127.0.0.1
           PGPORT: "5432"
@@ -64,8 +64,18 @@ jobs:
               FROM information_schema.tables
               WHERE table_type = 'BASE TABLE'
                 AND table_schema IN ('ids','priv','opra','biz','expired','sync');
-              IF tbl_count <> 52 THEN
-                RAISE EXCEPTION 'Expected 52 tables across 6 schemas, got %', tbl_count;
+              IF tbl_count <> 53 THEN
+                RAISE EXCEPTION 'Expected 53 tables across 6 schemas, got %', tbl_count;
+              END IF;
+              -- Verify AIRID (`AIR-`) universal table & family constraint
+              IF to_regclass('ids.air_record') IS NULL THEN
+                RAISE EXCEPTION 'Missing ids.air_record AIRID table';
+              END IF;
+              IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='ids.identifier'::regclass AND contype='c' AND pg_get_constraintdef(oid) LIKE '%AIRID%') THEN
+                RAISE EXCEPTION 'AIRID missing from ids.identifier.family CHECK';
+              END IF;
+              IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='ids.air_record'::regclass AND contype='c' AND pg_get_constraintdef(oid) LIKE '%6759999%') THEN
+                RAISE EXCEPTION 'AIRID seq_val cap 6759999 missing from ids.air_record CHECK';
               END IF;
               -- Verify NASID & CATID v1.0 tables
               IF to_regclass('biz.owner') IS NULL OR to_regclass('biz.catid') IS NULL OR to_regclass('biz.nasid_counter') IS NULL OR to_regclass('biz.item_catid') IS NULL THEN
@@ -104,6 +114,7 @@ jobs:
               -- Verify id_reader RBAC isolation (can read ids.lookup & biz.item_lookup; denied opra/priv/writes)
               PERFORM set_config('role', 'id_reader', true);
               PERFORM 1 FROM ids.lookup LIMIT 1;
+              PERFORM 1 FROM ids.air_record LIMIT 1;
               PERFORM 1 FROM biz.item_lookup LIMIT 1;
               BEGIN
                 PERFORM 1 FROM opra.request LIMIT 1;
@@ -121,6 +132,6 @@ jobs:
               EXCEPTION WHEN insufficient_privilege THEN NULL;
               END;
               PERFORM set_config('role', 'none', true);
-              RAISE NOTICE 'OK: 52 tables, biz.item_lookup, GRADED, TT-ID 2599999, GiST, audit_log immutability, and id_reader RBAC isolation verified';
+              RAISE NOTICE 'OK: 53 tables, ids.air_record (AIRID), biz.item_lookup, GRADED, TT-ID 2599999, GiST, audit_log immutability, and id_reader RBAC isolation verified';
             END \$\$;
           "
