@@ -86,8 +86,16 @@ def make_handler(media_review_db: Path | None, air_db: Path | None):
             return
 
         def _deny(self) -> None:
+            try:
+                length = int(self.headers.get("Content-Length") or "0")
+                if 0 < length <= 65536:
+                    self.rfile.read(length)
+            except ValueError:
+                pass
             self.send_response(405)
             self.send_header("Allow", "GET")
+            self.send_header("Content-Length", "0")
+            self.send_header("Connection", "close")
             self.end_headers()
 
         do_POST = do_PUT = do_DELETE = do_PATCH = _deny

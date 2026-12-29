@@ -244,6 +244,9 @@ def scan(root: Path) -> dict:
             counts["duplicates"] += 1
             continue
         captured, time_source = _read_capture_timestamp(source, kind)
+        # Allocate TT-ID BEFORE writing staged/original/resize files so failures leave no orphans.
+        tt_seq, seq_source, seq_status = journal.allocate_tt_seq()
+        tt_id = load_v1_ids().mint_tt_id(tt_seq, "001")
         token = unique4(digest, journal.taken_uniques())
         # temp_id is strictly an internal handle; downstream IDs use verified assets.captured_at.
         temp_id = build_temp_id(kind, token, captured or datetime(1970, 1, 1), subfolder, sequence)
@@ -255,9 +258,6 @@ def scan(root: Path) -> dict:
         staged = _stage_name(root, temp_id, source.suffix.lower())
         shutil.copy2(source, staged)
         skip_reason = None if kind == "video" else "keyframes apply to video only"
-        # Decision 1A/8A: local prep marks TT-ID provisional until reconciled with id_service / sequence_block.
-        tt_seq = len(journal.assets()) + 1
-        tt_id = load_v1_ids().mint_tt_id(tt_seq, "001")
         pp_id = None  # Merged 6-digit Website PPID is issued later via id_service.
         journal.insert_asset(
             {
@@ -290,8 +290,8 @@ def scan(root: Path) -> dict:
                 "media_kind": kind,
                 "subfolder": subfolder,
                 "time_source": time_source,
-                "status": "provisional",
-                "sequence_source": "local_journal_provisional",
+                "status": seq_status,
+                "sequence_source": seq_source,
             },
         )
         journal.register_identifier(

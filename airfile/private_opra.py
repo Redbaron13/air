@@ -2,7 +2,8 @@
 import argparse
 import contextlib
 import hashlib
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import json
 import os
 import shutil
@@ -47,7 +48,30 @@ def connect(root):
     c.execute('CREATE INDEX IF NOT EXISTS private_receipt_opr ON receipts(opr)')
     c.execute('CREATE TABLE IF NOT EXISTS receipt_sources(orq TEXT,delivery TEXT,sender TEXT,PRIMARY KEY(orq,delivery))')
     return c
-def request(c,ref,agency):
+def _us_eastern_date(dt_utc):
+    try:
+        from airfile.eastern_time import eastern_date
+    except ImportError:
+        from eastern_time import eastern_date
+    return eastern_date(dt_utc)
+def default_due_date(submitted_on=None,business_days=7):
+    """Compute NJ OPRA due date & return (iso_date, note) flagging any missing holiday year."""
+    if submitted_on is None:
+        submitted_on=_us_eastern_date(datetime.now(timezone.utc))
+    elif isinstance(submitted_on,str):
+        submitted_on=date.fromisoformat(submitted_on)
+    try:
+        from airfile.opra_calendar import add_opra_business_days
+    except ImportError:
+        from opra_calendar import add_opra_business_days
+    res=add_opra_business_days(submitted_on,business_days)
+    missing=res.get('fallback_weekends_only_years') or []
+    if missing:
+        note=f"auto {business_days}-business-day deadline (weekends only — verify NJ holidays for {missing})"
+    else:
+        note=f"auto {business_days}-business-day NJ OPRA deadline"
+    return res['deadline_on'],note
+def request(c,ref,agency,submitted_on=None,auto_track=True):
     slug(ref)
     if not agency.strip():raise ValueError('Agency required.')
     with c:
@@ -55,9 +79,19 @@ def request(c,ref,agency):
         row=c.execute('SELECT orq,agency FROM requests WHERE ref=?',(ref,)).fetchone()
         if row:
             if row[1]!=agency:raise ValueError('Request key already used for another agency.')
-            return row[0]
+            orq=row[0]
+            if auto_track and not c.execute('SELECT 1 FROM tracking WHERE orq=?',(orq,)).fetchone():
+                due,note=default_due_date(submitted_on)
+                c.execute('INSERT INTO tracking_history(orq,due,closed,at,note) VALUES(?,?,?,?,?)',(orq,due,0,now(),note))
+                c.execute('INSERT OR REPLACE INTO tracking VALUES(?,?,?)',(orq,due,0))
+            return orq
         orq=issue(c,'opra-request','private',ref)
-        c.execute('INSERT INTO requests VALUES(?,?,?)',(ref,orq,agency));return orq
+        c.execute('INSERT INTO requests VALUES(?,?,?)',(ref,orq,agency))
+        if auto_track:
+            due,note=default_due_date(submitted_on)
+            c.execute('INSERT INTO tracking_history(orq,due,closed,at,note) VALUES(?,?,?,?,?)',(orq,due,0,now(),note))
+            c.execute('INSERT OR REPLACE INTO tracking VALUES(?,?,?)',(orq,due,0))
+        return orq
 def track(c,orq,due,closed,note=None):
     if due:
         due=date.fromisoformat(due).isoformat()

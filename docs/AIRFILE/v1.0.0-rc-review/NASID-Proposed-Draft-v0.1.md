@@ -1,142 +1,137 @@
-# `NASID` — Proposed Draft Specification (`v0.1-draft` · For Kevin's Review Only)
+# `NASID` & `CATID` — Locked Specification (`v1.0` · Implemented)
 
-> **STATUS: PROPOSED DRAFT — NOT IMPLEMENTED IN CODE YET.**
-> Do **not** mint real `NASID` values or add `NASID` counters to production until Kevin reviews and signs off on the exact format rules in §6 below.
-
----
-
-## 1. Purpose in the Larger Baron Records Management System
-
-Under your two-level architecture (`20 Protocol and Pipeline Scope.md`), the **Baron Records Management System (`AIR`)** governs *everything* stored on `bamnas` and connected drives, while the **BAM Media Pipeline** sits inside it for drone/site media:
-
-| Layer | Identifiers | What It Tracks |
-| :--- | :--- | :--- |
-| **BAM Media Pipeline** *(nested)* | `TT-ID`, `PPID`, `WEBID`, `IVID`, `CLIENT5`, `CKO` | Active aerial shoots, edits, website selections, public R2 renders, and client deliveries. |
-| **Core Records, Legal & Archives** | `DOCID` / Paperless `ASN`, `ORQ`, `OPR`, `ARC` | Scanned paper, legal filings, contracts, OPRA productions, and sealed 90-day+ archives. |
-| **NAS-Wide / Business-Wide Inventory (`NASID` — *this draft*)** | **`NASID`** (replaces placeholder `BIZ-`) | **Every other categorized item** across `bamnas` and personal/business shares: `K_Personal` photos/files, music/audio, software installers, templates, reference libraries, side projects, e-books, school files, and multi-business documents that aren't (yet) Paperless `DOCID`s or active BAM media runs. |
-
-**Why `NASID` matters:**
-- **Zero namespace collision:** Distinct from `PP-`, `TT`, `W-`, `DOC-`, `ORQ-`, `OPR-`, `ARC-`, and `CKO-`.
-- **Instant human readability:** Looking at a single string tells you **whose/which business**, **what subject**, **what file type**, and **which sequential item** it is—without querying the database!
-- **Global uniqueness + offline safety:** Including a **short UUID slice** prevents accidental collisions if two folders or devices ever sync out of order, while a **per-category sequential counter** keeps each category's numbering clean and countable.
-- **Crosswalk without merging:** A file can hold a `NASID` (where it sits on `bamnas`) **and** link to a `DOCID`, `TT-ID`, or `ARC` via `biz.item_link` (by SHA-256) whenever it enters a specialized workflow.
+> **STATUS: LOCKED & IMPLEMENTED (`airfile/nasid.py` + `tools/catid_admin.py` + `22 Identifier Database Design.sql`).**
+> All 6 design decisions locked by Kevin on 2026-12-29: `N-{T}-{UUID6}-{SEQ6}-{C}`, **T2** (`TAX-TY{YY}`), **Hybrid** (`M1` originals MUST be tagged + `M2` managed copies auto-generated with 240-char path guard), editable `biz.catid` allow-list + `default_nas_folder`, ISO 7064 Mod 37,36 check char, and starter owners incl. `RBR` & `WBRB`.
 
 ---
 
-## 2. Proposed Format Structure
+## 1. Why Splitting `NASID` and `CATID` Is Much Better
 
-### Recommended Format (Pattern A — Clean Hyphenated, Fixed-Width)
+| Concept | Purpose | Mutable? | Example |
+| :--- | :--- | :---: | :--- |
+| **`NASID`** | Permanent identity of **one file** added to `bamnas`, counted **by file type `{T}`** regardless of subject/business. | **NO** *(immutable forever)* | `N-D-A7C3E1-000001-<C>` *(Doc #1)*<br>`N-S-4D90F2-000001-<C>` *(Spreadsheet #1)* |
+| **`CATID`** | Human-readable **category / container / course / tax-year** label(s) attached to that file. | **YES** *(add/retag freely, audited)* | `SHU-INDL7550` · `KB-TAX2025` · `BAM-FIN` · `SHU-FIN` |
+
+**Three huge wins from decoupling:**
+1. **Zero stale IDs when you re-categorize:** Drop a PDF today, reclassify it from `KB-GEN` to `BAM-TAX2025` six months later — its `NASID` **never lies or goes stale**!
+2. **Multi-category files with ZERO duplication:** Your 2025 Seton Hall tuition receipt PDF is **one file on disk** with **one `NASID`**, tagged with **both** `CATID`s **`SHU-FIN`** AND **`KB-TAX2025`**!
+3. **Clean separation of counters:** Each file type (`D`, `S`, `P`, `I`, `V`, `A`, `C`, `E`, `K`, `B`, `X`) has one simple monotonic counter on `bamnas` (`000001..999999`, or wider if ever needed).
+
+---
+
+## 2. Exact Proposed Formats
+
+### 2.1 `NASID` (Immutable File Identity)
 
 ```text
-{SCOPE}-{TYPE}-{UUID8}-{SEQ6}[-{C}]
+N-{T}-{UUID6}-{SEQ6}-{C}      (Recommended — 19 chars, 100% unambiguous regex)
+```
+*(Compact alternate without leading `N-`: `{T}-{UUID6}-{SEQ6}-{C}` — 17 chars.)*
+
+- **`N-`** — Literal namespace prefix (so scanners never confuse `D-...` or `C-...` with `DOC-`, `CKO-`, or future codes).
+- **`{T}`** — Single-letter file type:
+  | Letter | Class | Extensions |
+  | :---: | :--- | :--- |
+  | **`D`** | Document / PDF / text | `.pdf`, `.docx`, `.doc`, `.txt`, `.md`, `.rtf`, `.odt` |
+  | **`S`** | Spreadsheet / tabular | `.xlsx`, `.xls`, `.csv`, `.ods`, `.parquet` |
+  | **`P`** | Presentation / deck | `.pptx`, `.ppt`, `.key`, `.odp` |
+  | **`I`** | Image / still / graphic | `.jpg`, `.jpeg`, `.png`, `.heic`, `.dng`, `.tif`, `.svg`, `.webp`, `.psd` |
+  | **`V`** | Video / motion | `.mp4`, `.mov`, `.mkv`, `.avi`, `.mxf` |
+  | **`A`** | Audio / music | `.mp3`, `.wav`, `.flac`, `.m4a`, `.aac`, `.ogg` |
+  | **`C`** | Container / archive | `.zip`, `.tar`, `.gz`, `.7z`, `.iso`, `.pst`, `.mbox` |
+  | **`E`** | Email / message | `.eml`, `.msg` |
+  | **`K`** | Code / config / structured | `.py`, `.ts`, `.js`, `.json`, `.yaml`, `.sql`, `.html` |
+  | **`B`** | Binary / installer / CAD | `.exe`, `.dmg`, `.pkg`, `.msi`, `.stl`, `.obj`, `.glb`, `.db` |
+  | **`X`** | Unknown / other | Anything unmapped (routes to review) |
+- **`{UUID6}`** — **Last 6** random hex chars of the item's UUIDv7 (NOT the first 6 timestamp chars, so concurrent files look visually distinct!).
+- **`{SEQ6}`** — Sequential counter **per file type `{T}`** across `bamnas` (`D` has `000001..999999`, `S` has `000001..999999`, `A` has `000001..999999`, etc.).
+- **`{C}`** — Trailing **ISO 7064 Mod 37,36** check character (`0–9A–Z`, 100% single-char substitution catch, ~99.84% adjacent transposition catch — matches `TT-ID`, `DOCID`, `ARC`, `ORQ`, `OPR`, `WEBID`, `CKO`).
+
+### 2.2 `CATID` (Flexible Human Category / Container Tag)
+
+```text
+{OWNER}-{SCOPE}
+```
+- **`{OWNER}`:** **`2–4` uppercase `A–Z` letters** — `KB` (Kevin Personal · `K_Personal`), `BAM` (Baron Aerial Media LLC · `B_BAM`), `RBR` (Red Baron Rides), `WBRB` (Works By Red Baron), `SHU` (Seton Hall · `E_Education`), `OPH` (OPRAHouse — never `OPR`, avoiding clash with OPRA `OPR-`), `EST` (Estate Inventory), plus optional NAS workspace owners `DEV` (`D_Development`) and `INF` (`I_Infrastructure`). *(All editable via simple UI/CLI. `WBRB-` is safe alongside `WEBID` `W-XXXXXXXX-C` because `WBRB-` has 4 letters before the hyphen.)*
+- **`{SCOPE}`:**
+  - **General category (3 letters):** `TAXGEN`, `FIN`, `LGL`, `MED`, `BEN`, `GEN`, `MKT`, `OPS`, `PRJ`, `MUS`, `PHO`, `EDU`, `SYS`.
+  - **Course ID (`SHU`):** Normalized `[A-Z0-9]{4,10}` (spaces/hyphens stripped), e.g., **`SHU-INDL7550`**, **`SHU-LAWS6012`**.
+- **Tax Year (`TAX`) — LOCKED T2:** **ALWAYS *Tax Year* (period income/deductions belong to), NEVER filing year!**
+  - **`KB-TAX-TY25`** / **`BAM-TAX-TY25`** *(explicit `TY` label — e.g., 2025 return filed Apr 2026 or amended 2027 → `TAX-TY25`!)*
+  - Multi-year / timeless tax docs (EIN letter, POA) → **`KB-TAX-GEN`** / **`BAM-TAX-GEN`**.
+  - Metadata always stores `tax_year`, `filing_date`, and `filing_year` separately so you can query by either!
+- **Sensitivity defaults:** Any file carrying a `MED`, `BEN`, `LGL`, or `TAX*` `CATID` automatically sets `cloud_b_allowed = false`.
+
+---
+
+## 3. Worked Examples (One File = One `NASID` + 1 or More `CATID`s)
+
+| File (Human Name Preserved!) | `NASID` *(immutable)* | Attached `CATID`(s) *(searchable tags)* |
+| :--- | :--- | :--- |
+| `2025-Federal-1040-Signed.pdf` *(filed Apr 2026)* | `N-D-A7C3E1-000001-<C>` | `KB-TAX2025` *(primary)* |
+| `2025-Itemized-Expenses.csv` *(for TY 2025)* | `N-S-4D90F2-000001-<C>` | `KB-TAX2025` |
+| `2025-Amended-1040X.pdf` *(filed 2027)* | `N-D-C91E04-000002-<C>` | `KB-TAX2025` *(right beside the original!)* |
+| `INDL7550-Syllabus-Fall2026.pdf` | `N-D-73AB61-000003-<C>` | `SHU-INDL7550` |
+| `SHU-Tuition-Receipt-2025.pdf` | `N-D-61BC04-000004-<C>` | **`SHU-FIN` + `KB-TAX2025`** *(1 file, 2 `CATID`s!)* |
+| `BAM-2025-Return.pdf` *(filed Mar 2026)* | `N-D-88FA10-000005-<C>` | `BAM-TAX2025` |
+| `Family-Beach-2026.JPG` | `N-I-8B2E17-000001-<C>` | `KB-PHO` |
+| `Track01.flac` | `N-A-11FA09-000001-<C>` | `KB-MUS` |
+
+*(Placeholder `<C>` will be computed by `iso7064_mod37_36_check()` once Kevin approves §6.)*
+
+---
+
+## 4. Direct Answer: **Filename vs. Metadata vs. Database Lookup**
+
+> **Short answer:** **Originals are NOT renamed to bare opaque IDs.** An ID by itself tells *you* nothing — the filename stays human-readable, the **database** is the master map from every ID to the exact `bamnas` path, and **non-destructive metadata / optional suffix** makes it searchable right from Finder/Explorer too.
+
+### 4.1 Three Layers Compared
+
+| Strategy | Disk Filename | Preserves Original SHA-256? | Human-Readable? | Survives Copy Outside DB? |
+| :--- | :--- | :---: | :---: | :---: |
+| **M1 — Original filename untouched + DB index *(Recommended for originals)*** | `INDL7550-Syllabus.pdf` | **YES (100%)** | **YES (100%)** | Via sidecar JSON / DB lookup |
+| **M2 — Keep readable name + append `__<NASID>` *(Optional for managed copies)*** | `INDL7550-Syllabus__N-D-73AB61-000003-7.pdf` | **YES** *(bytes unchanged!)* | **YES** | **YES (instant Explorer/Spotlight search!)** |
+| **M3 — Embed inside PDF/XMP/EXIF bytes** | `INDL7550-Syllabus.pdf` | **NO** *(mutates bytes → breaks SHA-256!)* | YES | YES *(never do this to originals!)* |
+| **M4 — Replace filename with bare ID** | `N-D-73AB61-000003-7.pdf` | YES *(bytes unchanged)* | **NO** *(opaque!)* | YES *(bad UX for humans!)* |
+
+### 4.2 Recommended Rule Across the Whole System
+- **Original / personal files (`G_OriginalMedia`, raw scans, `K_Personal` drops):** **M1** — keep original human filename untouched. Record `NASID`, `CATID`(s), `DOCID`/`TT-ID` crosswalk, `sha256`, and **exact `bamnas` path (`nas_share`, `nas_rel_path`)** in Postgres (`biz.item` + `biz.item_catid`) + write a **tiny `.air.json` sidecar** (or NAS-wide SQLite/Obsidian export) so nothing is trapped inside Postgres alone!
+- **Managed copies / sorted folders (if Kevin wants IDs visible in filenames):** **M2** — keep the readable name and append `__<NASID>` (e.g., `INDL7550-Syllabus__N-D-73AB61-000003-7.pdf`). **Never** use **M3** (alters original bytes/SHA-256) or **M4** (unreadable bare ID).
+- **Public / Client / Archive lanes (unchanged from `v1.0.0-rc`):**
+  - Public R2 CDN → `PP-{PROJ}-{LOC}-{SHOOT}-{ROLE}{SEQ}[_{REN}]`
+  - Client ZIP → `{CLIENT5}-[{JOB}-]{DELIV4}[-S{NN}]_{SEQ}.{ext}`
+  - Sealed Archives → `ARC-2026-00001-Z/files/<original names>` + `manifest.sha256`
+
+### 4.3 Search by ANY Identifier → Exact `bamnas` Location
+
+```mermaid
+flowchart LR
+    Q["Search ANY key:<br/>NASID · CATID · DOCID · ASN<br/>TT-ID · PPID · WEBID · ORQ/OPR<br/>ARC · SHA-256 · Filename"] --> IDX["Unified Lookup View<br/>(ids.lookup + biz.item_lookup)"]
+    IDX --> R1["Exact NAS Location<br/>nas_share + nas_rel_path"]
+    IDX --> R2["All Attached CATIDs<br/>e.g. SHU-FIN + KB-TAX2025"]
+    IDX --> R3["Linked Pipeline IDs<br/>DOCID / ASN / TT-ID / ARC / SHA-256"]
+    IDX --> R4["Read-Only Exports<br/>Obsidian · readonly_dashboard.py · CSV"]
 ```
 
-Wait — separating **business/owner** vs. **subject category** makes two clear options for `{SCOPE}`:
-
-| Variant | Pattern | Example (`Personal / Tax / PDF`) | Example (`BAM / Drone / Video`) | Chars |
-| :--- | :--- | :--- | :--- | :-: |
-| **A1 (Recommended — 2-token scope)** | **`{OWNER}{CAT}-{T}-{UUID6}-{SEQ6}-{C}`** *(or `{OWNER}-{CAT}-{T}-{UUID6}-{SEQ6}-{C}`)* | `KB-TAX-D-9F4K2M-000042-7` | `BAM-MKT-V-3Q8R1P-000105-K` | 24–25 |
-| **A2 (Compact — single 2–3 char code)** | **`{CODE}-{T}-{UUID6}-{SEQ6}-{C}`** | `KB-D-9F4K2M-000042-7` | `MKT-V-3Q8R1P-000105-K` | 21–22 |
-
-> **Why A1 is recommended over A2:** In A2, you can't tell *which business* owns a `FIN` or `MKT` file without opening the database. In **A1** (`{OWNER}-{CAT}-{T}-{UUID6}-{SEQ6}-{C}`), `KB-` immediately marks **personal**, `BAM-` marks **Baron Aerial Media**, and any future business gets its own **3-letter code** (`OPR`? no — avoid clash with OPRA `OPR-`! e.g. `OPH` for OPRAHouse, `EST` for Estate App, etc.), while the 3-letter `{CAT}` stays reusable across every business!
-
-*(Optional check character `-{C}`: **ISO 7064 Mod 37,36** over `0–9A–Z`, matching every other checked ID in `v1.0.0-rc` — 100% single-character substitution catch, ~99.84% adjacent transposition catch.)*
+Example: Typing **`KB-TAX2025`** returns *every* 2025 tax document with its exact `bamnas` folder path (even if one sits in `SHU/`, one in `BAM/`, and one in `K_Personal/`); typing **`N-D-61BC04-000004-?`** or **`SHU-Tuition-Receipt-2025.pdf`** finds that exact single file instantly with all of its linked IDs!
 
 ---
 
-## 3. Component Tables (Human-Readable & Disjoint)
+## 5. Minimal Database Tables (`biz.*` — Not Created Yet)
 
-### 3.1 `{OWNER}` — Personal (`KB`) or 3-Letter Business Code
-
-| Code | Meaning | Notes |
-| :---: | :--- | :--- |
-| **`KB`** | Kevin Baron — **Personal records** (`K_Personal`) | 2 letters per your request (immediately distinct from 3-letter business codes!). |
-| **`BAM`** | Baron Aerial Media LLC | Primary drone/media business. |
-| **`OPH`** | OPRAHouse *(future)* | Uses `OPH` — **never `OPR`**, avoiding conflict with OPRA record IDs `OPR-YY-NNNNNN-C`! |
-| **`SHU`** | Seton Hall / Education (`E_Education`) | Coursework, MLS/law school records. |
-| **`EST`** | Estate Inventory *(if stored on NAS)* | Optional 3-letter business/project slot. |
-| **`<3-LET>`** | Future entities | Approved & added to `biz.owner_code` table (3 uppercase `A–Z` letters; reserved blacklist: `DOC`, `ORQ`, `OPR`, `ARC`, `CKO`, `TMP`, `WEB`). |
-
-### 3.2 `{CAT}` — 3-Letter Human-Readable Subject Category
-
-| Code | Subject Category | Typical Items |
-| :---: | :--- | :--- |
-| **`TAX`** | Tax & IRS filings | Returns, W-2/1099s, receipts |
-| **`FIN`** | Finance, banking & accounting | Statements, budgets, bookkeeping |
-| **`LGL`** | Legal, contracts & disputes | Agreements, court docs, counsel notes |
-| **`MED`** | Medical & health | EOBs, lab reports, prescriptions *(always `cloud_b_allowed = false` default)* |
-| **`BEN`** | Benefits & insurance | Policies, claims, HR/benefit letters |
-| **`GEN`** | General / uncategorized | Initial landing before re-categorizing |
-| **`MKT`** | Marketing, web & branding | Copy, logos, brand kits, pitch decks |
-| **`OPS`** | Operations & SOPs | Manuals, checklists, vendor specs |
-| **`PRJ`** | Software / creative projects | Code bundles, templates, CAD, `.lrcat` archives |
-| **`MUS`** | Music & personal audio | Tracks, stems, playlists, podcasts |
-| **`PHO`** | Personal photo/video archives | Non-BAM family/personal media (`K_Personal`) |
-| **`EDU`** | School / research / references | Syllabi, papers, readings, e-books |
-| **`SYS`** | System / software installers | Drivers, ISOs, firmware, backups *(exclude secrets!)* |
-
-### 3.3 `{T}` — Single-Letter File-Type Identifier
-
-| Letter | File Class | Common Extensions |
-| :---: | :--- | :--- |
-| **`D`** | Document / text / PDF | `.pdf`, `.docx`, `.doc`, `.txt`, `.md`, `.rtf`, `.odt` |
-| **`S`** | Spreadsheet / tabular data | `.xlsx`, `.xls`, `.csv`, `.ods`, `.parquet` |
-| **`P`** | Presentation / deck | `.pptx`, `.ppt`, `.key`, `.odp` |
-| **`I`** | Image / still / graphic | `.jpg`, `.jpeg`, `.png`, `.heic`, `.dng`, `.tif`, `.svg`, `.webp`, `.psd` |
-| **`V`** | Video / motion | `.mp4`, `.mov`, `.mkv`, `.avi`, `.mxf` |
-| **`A`** | Audio / music | `.mp3`, `.wav`, `.flac`, `.m4a`, `.aac`, `.ogg` |
-| **`C`** | Container / archive | `.zip`, `.tar`, `.gz`, `.7z`, `.iso`, `.pst`, `.mbox` |
-| **`E`** | Email / message | `.eml`, `.msg` |
-| **`K`** | Code / config / structured data | `.py`, `.ts`, `.js`, `.json`, `.yaml`, `.sql`, `.html` |
-| **`B`** | Binary / app / installer / CAD | `.exe`, `.dmg`, `.pkg`, `.msi`, `.stl`, `.obj`, `.glb`, `.db` |
-| **`X`** | Unknown / other | Anything unmapped (routes to review) |
-
-### 3.4 `{UUID6}` — Short Slice of the Item's UUIDv7
-
-- **Source:** Last **6** hex/Crockford characters of the item's `biz_uid` (UUIDv7) — **NOT** the first 6!
-  - **Why the *last* random bits instead of the *first*?** In UUIDv7, the first 12 hex characters are a **millisecond timestamp**, so two files inventoried in the same second share the exact same prefix! Taking the **tail 6 random characters** (uppercased, e.g., `9F4K2M` or hex `3E7A9C`) makes concurrent entries visually distinct and spreads entropy cleanly.
-- **Note:** **6 hex chars** = $16^6 = 16,777,216$ values per category; **8 hex chars** = $16^8 \approx 4.3 \times 10^9$. Combined with `{SEQ6}` (guaranteed unique inside `{OWNER}-{CAT}` by DB counter), the full `NASID` is **collision-free**!
-
-### 3.5 `{SEQ6}` — Per-Category Sequential Counter
-
-- **Scope:** Independent counter per **`{OWNER}-{CAT}`** (so `KB-TAX` starts at `000001`, `KB-MED` starts at `000001`, `BAM-FIN` starts at `000001` — each holds **`1..999,999`** items!).
-- **Alternative:** One counter per **`{OWNER}-{CAT}-{T}`** (separate count for docs vs spreadsheets inside `KB-TAX`), or one **global** `nasid_seq` across all categories so changing a file's category doesn't create gaps or renumbering!
+- **`biz.nasid_counter(file_type char(1) PRIMARY KEY, next_val bigint)`** — 11 simple counters (`D`, `S`, `P`, `I`, `V`, `A`, `C`, `E`, `K`, `B`, `X`).
+- **`biz.item(nasid, biz_uid uuidv7, file_type, sha256, original_filename, nas_share, nas_rel_path, byte_size, cloud_b_allowed, tax_year, filing_date, ...)`**
+- **`biz.catid(catid PRIMARY KEY, owner_code, scope_code, label, default_nas_folder, default_cloud_b_allowed, active)`** *(allow-list prevents typos like `INDL7500` vs `INDL7550`; editable via simple admin interface — deprecating sets `active = false`, never deletes used tags or rewrites issued `NASID`s!)*
+- **`biz.item_catid(nasid, catid, is_primary, assigned_by, assigned_at)`** *(many-to-many!)*
+- **`biz.item_link(nasid, target_id_uid, relation)`** *(crosswalks to `DOCID`, `TT-ID`, `PPID`, `ARC` by SHA-256 without merging!)*
 
 ---
 
-## 4. Worked Examples
+## 6. Decision Status
 
-| Real-World Item | Proposed `NASID` (Variant A1) | Read It At A Glance |
-| :--- | :--- | :--- |
-| Kevin's 2025 federal tax return PDF | `KB-TAX-D-A7C3E1-000001-<C>` | Personal · Tax · Document · UUID slice `A7C3E1` · #1 in `KB-TAX` |
-| Kevin's 2025 itemized expense CSV | `KB-TAX-S-4D90F2-000002-<C>` | Personal · Tax · Spreadsheet · UUID slice `4D90F2` · #2 in `KB-TAX` |
-| Personal family photo in `K_Personal` | `KB-PHO-I-8B2E17-000042-<C>` | Personal · Photos · Image · #42 in `KB-PHO` *(not double-ingested in Paperless!)* |
-| Personal music FLAC album track | `KB-MUS-A-11FA09-000105-<C>` | Personal · Music · Audio · #105 in `KB-MUS` |
-| BAM vendor W-9 spreadsheet | `BAM-FIN-S-55C2D4-000018-<C>` | BAM · Finance · Spreadsheet · #18 in `BAM-FIN` |
-| BAM marketing pitch deck | `BAM-MKT-P-902BC3-000007-<C>` | BAM · Marketing · Presentation · #7 in `BAM-MKT` |
-| Seton Hall course syllabus PDF | `SHU-EDU-D-73AB61-000003-<C>` | Seton Hall · Education · Document · #3 in `SHU-EDU` |
-| Windows installer ISO saved on NAS | `BAM-SYS-C-C44E82-000002-<C>` | BAM · System · Container/ISO · #2 in `BAM-SYS` |
-
-*(Placeholder `<C>` will be computed by `iso7064_mod37_36_check()` once Kevin approves the exact final pattern.)*
-
----
-
-## 5. Edge Cases & Trade-Offs to Watch
-
-1. **Re-categorizing a file later:** `NASID` follows the core AIR immutability rule — **never rewrite an issued `NASID`!** If a file originally tagged `KB-GEN-D-9F4K2M-000014-<C>` is later reclassified as `TAX`, update its mutable `category` column in `biz.item` (and keep `KB-GEN-...` as its permanent immutable ID — or retire it via `alias` only if Kevin wants a fresh `KB-TAX-...`).
-2. **Double-extension files & sidecars:** e.g., `archive.tar.gz` gets `C` (container); sidecars `.xmp`/`.srt` inherit parent linkage instead of burning standalone `NASID`s unless inventoried separately.
-3. **Overlap with `DOCID` / `TT-ID`:** A BAM contract stored on `bamnas` **and** filed in Paperless has **one** `DOCID` (records lifecycle) and optionally **one** `NASID` (inventory row), linked in `biz.item_link` by SHA-256 — **never renamed into each other**.
-4. **Length & filenames:** Variant A1 (`KB-TAX-D-A7C3E1-000001-7`) is **24–25 characters** — pure uppercase ASCII + hyphens, safe on Windows, macOS, Linux, SMB, CSVs, and Paperless custom fields!
-5. **Sensitive categories (`MED`, `BEN`, `LGL`):** Automatically default `cloud_b_allowed = false` in `biz.item`.
-6. **Prefix ambiguity:** Prefix `KB-` / `BAM-` / `SHU-` doesn't start with `PP-`, `TT`, `W-`, `DOC-`, `ORQ-`, `OPR-`, `ARC-`, or `CKO-`. Optional: add literal **`N-`**? Wait — *adding `N-` (`N-KB-TAX-D-...`)* makes regex matching trivial even if you add 50 future business codes (`re.fullmatch(r"^N-...")`), **OR** rely on the `biz.owner_code` allow-list! (See Question 2 below.)
-
----
-
-## 6. Decisions Needed Before Implementing `NASID`
-
-1. **Pattern:** Approve **A1 (`{OWNER}-{CAT}-{T}-{UUID6}-{SEQ6}-{C}`)** (recommended) or **A2** (single code, no separate business+subject)?
-2. **Literal prefix:** Keep bare **`KB-TAX-...` / `BAM-FIN-...`** (shorter, cleaner), or prefix **`N-KB-TAX-...`** (100% unambiguous regex for automated scanners even with arbitrary future business codes)?
-3. **UUID slice length & encoding:** **6 random tail hex chars** from UUIDv7 (`A7C3E1`, 16.7M space) or **8 chars**?
-4. **Counter scope:** Per **`{OWNER}-{CAT}`** (your request: sequential counter per category, e.g., `KB-TAX` `000001..999999`), or per **`{OWNER}-{CAT}-{T}`** (separate count per file type inside each category)?
-5. **Check digit:** Include trailing **ISO 7064 Mod 37,36** `-{C}` (recommended — matches `TT-ID`, `DOCID`, `ARC`, `ORQ`, `OPR`, `WEBID`, `CKO`), or omit it for shorter IDs?
-6. **Starter code tables:** Confirm initial `{OWNER}` list (`KB`, `BAM`, `SHU`, `OPH`, `EST`) and `{CAT}` list (`TAX`, `FIN`, `LGL`, `MED`, `BEN`, `GEN`, `MKT`, `OPS`, `PRJ`, `MUS`, `PHO`, `EDU`, `SYS`).
+1. **`NASID` format:** **LOCKED** — **`N-{T}-{UUID6}-{SEQ6}-{C}`** (19 chars, literal `N-` prefix).
+2. **Tax year `CATID` style:** **LOCKED — T2** (**`KB-TAX-TY25`** / **`BAM-TAX-TY25`**, always *Tax Year*, never Filing Year).
+3. **On-disk filename rule:** **LOCKED — Hybrid** (**M1** originals untouched on disk, **MUST be tagged with ≥1 active `CATID`** + optional `.air.json` sidecar; **M2** managed copies auto-generate `<stem>__<NASID><ext>` with a **240-char Windows `MAX_PATH` guard**).
+4. **`CATID` allow-list:** **LOCKED — Yes** (`biz.catid` with `default_nas_folder` so folder moves never break IDs).
+5. **Check digit on `NASID`:** **LOCKED — Yes** (trailing **ISO 7064 Mod 37,36** `-{C}`).
+6. **Starter tables & admin UI:** **LOCKED — Yes** (`{OWNER}` starter set: `KB`, `BAM`, **`RBR` (Red Baron Rides)**, **`WBRB` (Works By Red Baron)**, `SHU`, `OPH`, `EST`; starter `{SCOPE}` set: `TAX-TY{YY}`/`TAX-GEN`, `FIN`, `LGL`, `MED`, `BEN`, `GEN`, `MKT`, `OPS`, `PRJ`, `MUS`, `PHO`, `EDU`, `SYS`, plus `SHU` course codes — all **editable through a simple UI/CLI**: add new businesses/courses/categories, edit labels & `default_nas_folder`, deactivate old entries via `active = false` without breaking existing IDs).

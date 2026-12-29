@@ -295,6 +295,14 @@ CREATE TABLE IF NOT EXISTS publication_records (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS local_counters (
+    scope TEXT PRIMARY KEY,
+    next_val INTEGER NOT NULL CHECK (next_val >= 1),
+    block_end INTEGER,
+    source TEXT NOT NULL DEFAULT 'local_counter_provisional',
+    updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS identifier_registry (
     id_value TEXT PRIMARY KEY,
     id_kind TEXT NOT NULL,
@@ -570,6 +578,10 @@ class Journal:
             if not load_v1_ids().validate_tt_id(str(pp_id)):
                 raise ValueError(f"Invalid TT-ID: {pp_id!r}")
             checked_pp = str(pp_id)
+        elif id_kind in {"location_id", "place_code", "temp_id", "shoot_code", "compiled_id", "copy_id", "keyframe_id"} and not str(pp_id).startswith("PP-"):
+            checked_pp = str(pp_id).strip()
+            if not checked_pp:
+                raise ValueError(f"Empty crosswalk reference for {id_kind!r}")
         else:
             from pipeline.air.pp_ids import validate_pp_id
             checked_pp = validate_pp_id(pp_id)
@@ -598,8 +610,84 @@ class Journal:
             ),
         )
 
+    def _max_registered_tt_seq(self) -> int:
+        from pipeline.air._v1_ids_loader import load_v1_ids
+        v1 = load_v1_ids()
+        max_seen = 0
+        for existing in self.conn.execute("SELECT id_value FROM identifier_registry WHERE id_kind = 'tt_id'"):
+            m = v1.TT_ID_RE.fullmatch(str(existing["id_value"]))
+            if m:
+                max_seen = max(max_seen, v1.decode_tt_seq(m.group(1), m.group(2)))
+        return max_seen
+
+    def lease_tt_block(self, start: int, end: int, *, source: str = "sequence_block") -> None:
+        """Install a strictly monotonic, non-overlapping pre-leased TT-ID range."""
+        if start < 1 or end < start or end > 2_599_999:
+            raise ValueError(f"Invalid TT sequence block: {start}..{end}")
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            row = self.conn.execute("SELECT next_val, block_end FROM local_counters WHERE scope = 'tt_seq'").fetchone()
+            floor = self._max_registered_tt_seq()
+            if row is not None:
+                floor = max(floor, int(row["next_val"]) - 1)
+                if row["block_end"] is not None:
+                    floor = max(floor, int(row["block_end"]))
+            if start <= floor:
+                raise ValueError(f"TT sequence block {start}..{end} overlaps or precedes high-water {floor}.")
+            self.conn.execute(
+                "INSERT INTO local_counters(scope, next_val, block_end, source, updated_at) VALUES ('tt_seq', ?, ?, ?, ?) "
+                "ON CONFLICT(scope) DO UPDATE SET next_val = excluded.next_val, block_end = excluded.block_end, source = excluded.source, updated_at = excluded.updated_at",
+                (start, end, source, _now_iso()),
+            )
+            self.conn.commit()
+        except Exception:
+            self.conn.rollback()
+            raise
+
+    def allocate_tt_seq(self) -> tuple[int, str, str]:
+        """Atomically allocate a monotonic TT sequence value (BEGIN IMMEDIATE).
+
+        Returns (seq_val, sequence_source, status). Fail-closed if AIR_ID_SERVICE_URL is
+        configured or if a leased block is exhausted. Any bounded leased block reports 'issued'.
+        """
+        import os
+        if os.environ.get("AIR_ID_SERVICE_URL"):
+            raise RuntimeError(
+                "AIR_ID_SERVICE_URL is configured; online id_service HTTP client is not yet wired. "
+                "Lease a local sync.sequence_block via lease_tt_block() or unset AIR_ID_SERVICE_URL for provisional local prep."
+            )
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            row = self.conn.execute(
+                "SELECT next_val, block_end, source FROM local_counters WHERE scope = 'tt_seq'"
+            ).fetchone()
+            if row is None:
+                seq_val = self._max_registered_tt_seq() + 1
+                block_end = None
+                source = "local_counter_provisional"
+            else:
+                seq_val = int(row["next_val"])
+                block_end = int(row["block_end"]) if row["block_end"] is not None else None
+                source = str(row["source"])
+            if seq_val > 2_599_999:
+                raise ValueError("TT-ID sequence exhausted (max 2,599,999)")
+            if block_end is not None and seq_val > block_end:
+                raise RuntimeError(f"Leased TT-ID sequence_block exhausted at {block_end}; lease a new range from id_service.")
+            self.conn.execute(
+                "INSERT INTO local_counters(scope, next_val, block_end, source, updated_at) VALUES ('tt_seq', ?, ?, ?, ?) "
+                "ON CONFLICT(scope) DO UPDATE SET next_val = excluded.next_val, updated_at = excluded.updated_at",
+                (seq_val + 1, block_end, source, _now_iso()),
+            )
+            self.conn.commit()
+        except Exception:
+            self.conn.rollback()
+            raise
+        status = "issued" if block_end is not None else "provisional"
+        return seq_val, source, status
+
+
     def tracking_ref_for(self, asset) -> str:
-        """Preferred crosswalk reference: minted TT-ID, else pp_id, else legacy PP-<temp_id>."""
+        """Preferred crosswalk reference: minted TT-ID, else pp_id, else raw temp_id (NO fabricated PP- prefix)."""
         temp_id = asset["temp_id"]
         row = self.conn.execute(
             "SELECT id_value FROM identifier_registry WHERE temp_id = ? AND id_kind = 'tt_id' ORDER BY created_at LIMIT 1",
@@ -610,24 +698,7 @@ class Journal:
         keys = asset.keys() if hasattr(asset, "keys") else ()
         if "pp_id" in keys and asset["pp_id"]:
             return str(asset["pp_id"])
-        from pipeline.air.pp_ids import ensure_pp_prefix
-        return ensure_pp_prefix(temp_id)
-
-
-    def tracking_ref_for(self, asset) -> str:
-        """Preferred crosswalk reference: minted TT-ID, else pp_id, else legacy PP-<temp_id>."""
-        temp_id = asset["temp_id"]
-        row = self.conn.execute(
-            "SELECT id_value FROM identifier_registry WHERE temp_id = ? AND id_kind = 'tt_id' ORDER BY created_at LIMIT 1",
-            (temp_id,),
-        ).fetchone()
-        if row and row["id_value"]:
-            return str(row["id_value"])
-        keys = asset.keys() if hasattr(asset, "keys") else ()
-        if "pp_id" in keys and asset["pp_id"]:
-            return str(asset["pp_id"])
-        from pipeline.air.pp_ids import ensure_pp_prefix
-        return ensure_pp_prefix(temp_id)
+        return str(temp_id)
 
 
     def identifiers(self, id_kind: str | None = None) -> list[dict]:

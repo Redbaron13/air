@@ -27,3 +27,111 @@ jobs:
         run: |
           export CHROMIUM_PATH="$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')"
           python airfile/stress_system.py --count 128 --mib 8 --document airfile/samples/Contract.pdf --image "$(python -c 'import matplotlib; print(matplotlib.get_data_path()+"/sample_data/grace_hopper.jpg")')"
+
+  pg16-schema-check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: bam_registry_ci
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: air_ci_local_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d bam_registry_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify 53-table DDL, AIRID, NASID, GRADED status, 5-digit TT-ID bounds, GiST & audit triggers
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: air_ci_local_only
+          PGDATABASE: bam_registry_ci
+        run: |
+          sudo apt-get update && sudo apt-get install -y postgresql-client
+          psql -v ON_ERROR_STOP=1 -f "docs/AIRFILE/bam-records-vault-v1.0.0-rc/22 Identifier Database Design.sql"
+          psql -v ON_ERROR_STOP=1 -c "
+            DO \$\$
+            DECLARE tbl_count int;
+            BEGIN
+              SELECT count(*) INTO tbl_count
+              FROM information_schema.tables
+              WHERE table_type = 'BASE TABLE'
+                AND table_schema IN ('ids','priv','opra','biz','expired','sync');
+              IF tbl_count <> 53 THEN
+                RAISE EXCEPTION 'Expected 53 tables across 6 schemas, got %', tbl_count;
+              END IF;
+              -- Verify AIRID (`AIR-`) universal table & family constraint
+              IF to_regclass('ids.air_record') IS NULL THEN
+                RAISE EXCEPTION 'Missing ids.air_record AIRID table';
+              END IF;
+              IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='ids.identifier'::regclass AND contype='c' AND pg_get_constraintdef(oid) LIKE '%AIRID%') THEN
+                RAISE EXCEPTION 'AIRID missing from ids.identifier.family CHECK';
+              END IF;
+              IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='ids.air_record'::regclass AND contype='c' AND pg_get_constraintdef(oid) LIKE '%6759999%') THEN
+                RAISE EXCEPTION 'AIRID seq_val cap 6759999 missing from ids.air_record CHECK';
+              END IF;
+              -- Verify NASID & CATID v1.0 tables
+              IF to_regclass('biz.owner') IS NULL OR to_regclass('biz.catid') IS NULL OR to_regclass('biz.nasid_counter') IS NULL OR to_regclass('biz.item_catid') IS NULL THEN
+                RAISE EXCEPTION 'Missing biz.* NASID/CATID v1.0 tables';
+              END IF;
+              -- Verify GRADED status allowed in CHECK constraint
+              IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='ids.document_version'::regclass AND contype='c' AND pg_get_constraintdef(oid) LIKE '%GRADED%') THEN
+                RAISE EXCEPTION 'GRADED status missing from ids.document_version CHECK';
+              END IF;
+              -- Verify 5-digit TT-ID upper bound CHECK (2599999)
+              IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='ids.tt_item'::regclass AND contype='c' AND pg_get_constraintdef(oid) LIKE '%2599999%') THEN
+                RAISE EXCEPTION '5-digit TT-ID seq_val cap 2599999 missing';
+              END IF;
+              -- Verify GiST exclusion constraint on sync.sequence_block
+              IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='sync.sequence_block'::regclass AND contype='x') THEN
+                RAISE EXCEPTION 'EXCLUDE USING gist constraint missing on sync.sequence_block';
+              END IF;
+              -- Actually prove ids.audit_log blocks UPDATE and DELETE
+              INSERT INTO ids.audit_log(actor, action, prev_hash, row_hash)
+              VALUES ('ci-check', 'probe', repeat('0', 64), repeat('a', 64));
+              BEGIN
+                UPDATE ids.audit_log SET actor='tampered';
+                RAISE EXCEPTION 'ids.audit_log UPDATE was NOT blocked!';
+              EXCEPTION WHEN OTHERS THEN
+                IF SQLERRM LIKE '%NOT blocked%' THEN RAISE; END IF;
+              END;
+              BEGIN
+                DELETE FROM ids.audit_log;
+                RAISE EXCEPTION 'ids.audit_log DELETE was NOT blocked!';
+              EXCEPTION WHEN OTHERS THEN
+                IF SQLERRM LIKE '%NOT blocked%' THEN RAISE; END IF;
+              END;
+              RAISE EXCEPTION 'ROLLBACK_PROBE';
+            EXCEPTION WHEN OTHERS THEN
+              IF SQLERRM <> 'ROLLBACK_PROBE' THEN RAISE; END IF;
+              -- Verify id_reader RBAC isolation (can read ids.lookup & biz.item_lookup; denied opra/priv/writes)
+              PERFORM set_config('role', 'id_reader', true);
+              PERFORM 1 FROM ids.lookup LIMIT 1;
+              PERFORM 1 FROM ids.air_record LIMIT 1;
+              PERFORM 1 FROM biz.item_lookup LIMIT 1;
+              BEGIN
+                PERFORM 1 FROM opra.request LIMIT 1;
+                RAISE EXCEPTION 'id_reader MUST NOT read opra.request!';
+              EXCEPTION WHEN insufficient_privilege THEN NULL;
+              END;
+              BEGIN
+                PERFORM 1 FROM priv.place_geo LIMIT 1;
+                RAISE EXCEPTION 'id_reader MUST NOT read priv.place_geo!';
+              EXCEPTION WHEN insufficient_privilege THEN NULL;
+              END;
+              BEGIN
+                INSERT INTO ids.audit_log(actor, action, prev_hash, row_hash) VALUES ('x','x',repeat('0',64),repeat('0',64));
+                RAISE EXCEPTION 'id_reader MUST NOT write ids.audit_log!';
+              EXCEPTION WHEN insufficient_privilege THEN NULL;
+              END;
+              PERFORM set_config('role', 'none', true);
+              RAISE NOTICE 'OK: 53 tables, ids.air_record (AIRID), biz.item_lookup, GRADED, TT-ID 2599999, GiST, audit_log immutability, and id_reader RBAC isolation verified';
+            END \$\$;
+          "

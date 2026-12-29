@@ -27,16 +27,21 @@ def canonical(value):
     return json.dumps(value,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()
 def key(*parts):
     return hashlib.sha256(canonical(parts)).hexdigest()
+def checked_iso7064(stem):
+    try:
+        from airfile.v1_ids import with_check_mod37_36
+    except ImportError:
+        from v1_ids import with_check_mod37_36
+    return with_check_mod37_36(stem)
 def checked(stem):
-    algo=os.environ.get('AIRFILE_CHECK_ALGO','crc32_mod26').strip().lower()
-    if algo=='iso7064_mod37_36':
-        try:
-            from airfile.v1_ids import with_check_mod37_36
-        except ImportError:
-            from v1_ids import with_check_mod37_36
-        return with_check_mod37_36(stem)
-    return stem+'-'+chr(65+zlib.crc32(stem.replace('-','').encode('ascii'))%26)
-def parse(kind,code):
+    # Default is ISO 7064 Mod 37,36 (v1.0.0-rc). crc32_mod26 is kept strictly for explicit legacy reads/parse().
+    algo=os.environ.get('AIRFILE_CHECK_ALGO','iso7064_mod37_36').strip().lower()
+    if algo=='crc32_mod26':
+        return stem+'-'+chr(65+zlib.crc32(stem.replace('-','').encode('ascii'))%26)
+    if algo!='iso7064_mod37_36':
+        raise ValueError(f'Unsupported AIRFILE_CHECK_ALGO: {algo!r}')
+    return checked_iso7064(stem)
+def parse(kind,code,*,allow_legacy=False):
     if kind=='media':
         import media_ids
         scope,seq,_=media_ids.parse(code)
@@ -44,7 +49,9 @@ def parse(kind,code):
     prefix,width=KINDS[kind]
     pattern={'checkout':r'CKO-(['+ALPHABET+']{8})','record':r'DOC-(\d{7})','webid':r'W-(['+ALPHABET+']{8})','archive':r'ARC-(\d{4})-(\d{5})','opra-record':r'OPR-(\d{2})-(\d{6})','opra-request':r'ORQ-(\d{2})-(\d{4})'}[kind]
     m=re.fullmatch(pattern+'-[0-9A-Z]',code,re.ASCII)
-    if not m or checked(code.rsplit('-',1)[0])!=code: raise ValueError('Invalid '+kind+' authority response.')
+    stem=code.rsplit('-',1)[0] if m else ''
+    valid=bool(m) and (checked_iso7064(stem)==code or (allow_legacy and checked(stem)==code))
+    if not valid: raise ValueError('Invalid '+kind+' authority response.')
     if kind in ('webid','checkout'):return prefix,0
     n=int(m.groups()[-1])
     if not n:raise ValueError('Sequence zero is reserved.')
@@ -66,7 +73,7 @@ def allocate(c,kind,token):
     prefix,width=KINDS[kind]
     if kind in ('webid','checkout'):
         while True:
-            code=checked(prefix+'-'+''.join(secrets.choice(ALPHABET) for _ in range(width)))
+            code=checked_iso7064(prefix+'-'+''.join(secrets.choice(ALPHABET) for _ in range(width)))
             if not c.execute('SELECT 1 FROM issued WHERE code=?',(code,)).fetchone():break
     else:
         # Decision 5bA: business/legal ID year prefixes use America/New_York; DB timestamps stay UTC.
@@ -75,17 +82,16 @@ def allocate(c,kind,token):
         row=c.execute('SELECT n FROM counters WHERE scope=?',(scope,)).fetchone()
         n=(row[0] if row else 0)+1
         if n>=10**width:raise ValueError('Authority range exhausted.')
-        code=checked(f'{scope}-{n:0{width}}')
+        code=checked_iso7064(f'{scope}-{n:0{width}}')
         c.execute('INSERT OR REPLACE INTO counters VALUES(?,?)',(scope,n))
     c.execute('INSERT INTO issued VALUES(?,?,?)',(token,kind,code))
     return code
 def _eastern_now_year(now_utc: datetime | None = None) -> int:
-    """Current year in America/New_York (falls back to fixed EST offset on NYE if tzdata is absent)."""
-    dt = now_utc or datetime.now(timezone.utc)
     try:
-        return dt.astimezone(ZoneInfo("America/New_York")).year
-    except ZoneInfoNotFoundError:
-        return (dt - timedelta(hours=5)).year
+        from airfile.eastern_time import eastern_year
+    except ImportError:
+        from eastern_time import eastern_year
+    return eastern_year(now_utc)
 def initialize(c,identity):
     c.execute('PRAGMA journal_mode=WAL')
     c.executescript(DDL)

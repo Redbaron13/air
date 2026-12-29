@@ -188,7 +188,7 @@ CREATE TABLE ids.identifier (
     id_value        text NOT NULL,
     id_norm         text NOT NULL CHECK (id_norm = upper(id_norm)),
     family          text NOT NULL
-                    CHECK (family IN ('TT','TMP','WEBID','PPID','IVID','DERIV','JOB','DSET','CKO','ARC','DOCID','ORQ','OPR','CLIENT')),
+                    CHECK (family IN ('TT','TMP','WEBID','PPID','IVID','DERIV','JOB','DSET','CKO','ARC','DOCID','ORQ','OPR','CLIENT','AIRID')),
     format_id       bigint NOT NULL REFERENCES ids.id_format(format_id),
     sha256          char(64) REFERENCES ids.content(sha256),
     sensitivity     text NOT NULL DEFAULT 'general'
@@ -376,6 +376,27 @@ CREATE TABLE ids.tt_item (
 );
 CREATE UNIQUE INDEX tt_unique_family_label
     ON ids.tt_item (family_root_uid, relation_label) WHERE relation_label IS NOT NULL;
+
+-- =============================================================================
+-- 10b. AIRID (`AIR-`) — system-wide universal file/record ID across entire Baron RMS
+--      Format: AIR-{UUID8}-{C}-{LL}{NNNN} (21 chars; AA0001..ZZ9999; 6,759,999 cap)
+--      Boundary: AIRID = entire Baron RMS; NASID (`biz.*`) = `bamnas` drive ONLY.
+-- =============================================================================
+CREATE TABLE ids.air_record (
+    id_uid          uuid PRIMARY KEY,
+    family          text NOT NULL DEFAULT 'AIRID' CHECK (family = 'AIRID'),
+    seq_val         bigint NOT NULL UNIQUE CHECK (seq_val BETWEEN 1 AND 6759999),
+    uuid8           char(8) NOT NULL CHECK (uuid8 ~ '^[0-9A-F]{8}$'),
+    check_char      char(1) NOT NULL CHECK (check_char ~ '^[0-9A-Z]$'),
+    segment_letters char(2) NOT NULL CHECK (segment_letters ~ '^[A-Z]{2}$'),
+    segment_num     char(4) NOT NULL CHECK (segment_num ~ '^[0-9]{4}$'),
+    location_kind   text NOT NULL,
+    location_ref    text NOT NULL,
+    nasid           text,
+    CHECK (NOT (segment_letters = 'AA' AND segment_num = '0000')),
+    FOREIGN KEY (id_uid, family) REFERENCES ids.identifier(id_uid, family)
+);
+CREATE INDEX air_record_nasid_idx ON ids.air_record (nasid) WHERE nasid IS NOT NULL;
 
 -- =============================================================================
 -- 11. LEGACY TMP (deprecated for new media in v0.9.1) & AIRFILE MEDIA TABLES
@@ -617,19 +638,54 @@ CREATE TABLE ids.audit_log (
 -- =============================================================================
 -- 16. BUSINESS-WIDE REGISTRY & EXPIRED REPOSITORY
 -- =============================================================================
+CREATE TABLE biz.owner (
+    owner_code        text PRIMARY KEY CHECK (owner_code ~ '^[A-Z]{2,4}$'),
+    label             text NOT NULL,
+    default_nas_share text NOT NULL DEFAULT '',
+    active            boolean NOT NULL DEFAULT true,
+    updated_at        timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE biz.catid (
+    catid                   text PRIMARY KEY,
+    owner_code              text NOT NULL REFERENCES biz.owner(owner_code),
+    scope_code              text NOT NULL,
+    label                   text NOT NULL,
+    default_nas_folder      text NOT NULL DEFAULT '',
+    default_cloud_b_allowed boolean NOT NULL DEFAULT false,
+    active                  boolean NOT NULL DEFAULT true,
+    updated_at              timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE biz.nasid_counter (
+    file_type       char(1) PRIMARY KEY CHECK (file_type IN ('D','S','P','I','V','A','C','E','K','B','X')),
+    next_val        bigint NOT NULL DEFAULT 1 CHECK (next_val BETWEEN 1 AND 999999)
+);
 CREATE TABLE biz.item (
-    biz_uid         uuid PRIMARY KEY,
-    biz_id          text UNIQUE,
-    sha256          char(64) REFERENCES ids.content(sha256),
-    file_type       text NOT NULL,
-    category        text,
-    storage         text NOT NULL,
-    path            text NOT NULL,
-    bytes           bigint CHECK (bytes > 0),
-    mime_type       text,
-    inventory_state text NOT NULL DEFAULT 'inventoried',
-    created_at      timestamptz NOT NULL DEFAULT now(),
+    biz_uid           uuid PRIMARY KEY,
+    nasid             text UNIQUE CHECK (nasid IS NULL OR nasid ~ '^N-[DSPIVACEKBX]-[0-9A-F]{6}-[0-9]{6}-[0-9A-Z]$'),
+    biz_id            text UNIQUE,
+    sha256            char(64) REFERENCES ids.content(sha256),
+    file_type         text NOT NULL,
+    category          text,
+    storage           text NOT NULL,
+    path              text NOT NULL,
+    original_filename text,
+    managed_copy_path text,
+    tax_year          smallint,
+    filing_date       date,
+    cloud_b_allowed   boolean NOT NULL DEFAULT false,
+    bytes             bigint CHECK (bytes > 0),
+    mime_type         text,
+    inventory_state   text NOT NULL DEFAULT 'inventoried',
+    created_at        timestamptz NOT NULL DEFAULT now(),
     UNIQUE (storage, path)
+);
+CREATE TABLE biz.item_catid (
+    biz_uid         uuid NOT NULL REFERENCES biz.item(biz_uid),
+    catid           text NOT NULL REFERENCES biz.catid(catid),
+    is_primary      boolean NOT NULL DEFAULT false,
+    assigned_by     text NOT NULL DEFAULT 'kevin',
+    assigned_at     timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (biz_uid, catid)
 );
 CREATE TABLE biz.item_link (
     biz_uid         uuid NOT NULL REFERENCES biz.item(biz_uid),
@@ -778,18 +834,29 @@ CREATE VIEW ids.lookup AS
 -- =============================================================================
 REVOKE ALL ON SCHEMA ids, priv, biz, opra, expired, sync FROM PUBLIC;
 
--- id_service: sole minter
-GRANT USAGE ON SCHEMA ids, sync, priv TO id_service;
+CREATE VIEW biz.item_lookup AS
+    SELECT i.nasid, i.biz_uid, i.file_type, i.sha256, i.original_filename,
+           i.storage, i.path, i.managed_copy_path, i.tax_year, i.filing_date,
+           i.cloud_b_allowed, i.inventory_state,
+           COALESCE(array_agg(ic.catid ORDER BY ic.is_primary DESC, ic.catid) FILTER (WHERE ic.catid IS NOT NULL), '{}') AS catids
+    FROM biz.item i
+    LEFT JOIN biz.item_catid ic ON ic.biz_uid = i.biz_uid
+    GROUP BY i.biz_uid;
+
+-- id_service: sole minter (incl. biz.* NASID/CATID registry)
+GRANT USAGE ON SCHEMA ids, biz, sync, priv TO id_service;
 GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA ids TO id_service;
+GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA biz TO id_service;
 GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA sync TO id_service;
 GRANT SELECT, INSERT ON priv.place_geo TO id_service;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA ids TO id_service;
 
 -- id_reader: strictly read-only lookup; NO access to opra, priv, sync, or deletion internals!
-GRANT USAGE ON SCHEMA ids TO id_reader;
+GRANT USAGE ON SCHEMA ids, biz TO id_reader;
 GRANT SELECT ON ids.lookup, ids.id_format, ids.pipeline_version, ids.project_code,
                 ids.place, ids.shoot, ids.website_ppid, ids.site_slot, ids.site_slot_assignment,
-                ids.derivative, ids.ivid, ids.tt_item, ids.webid, ids.job TO id_reader;
+                ids.derivative, ids.ivid, ids.tt_item, ids.air_record, ids.webid, ids.job TO id_reader;
+GRANT SELECT ON biz.item_lookup, biz.owner, biz.catid TO id_reader;
 
 -- id_sync: applies offline sync deltas only
 GRANT USAGE ON SCHEMA sync, ids TO id_sync;
@@ -808,5 +875,5 @@ GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA opra TO opra_reader;
 
 -- Seed initial format metadata reference
 INSERT INTO ids.schema_migration (version, checksum, applied_by)
-VALUES ('0.9.1', repeat('0', 64), 'v0.9.1-draft-seed')
+VALUES ('1.0.0-rc', repeat('0', 64), 'v1.0.0-rc-pr21-seed')
 ON CONFLICT (version) DO NOTHING;

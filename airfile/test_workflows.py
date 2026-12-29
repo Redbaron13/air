@@ -38,7 +38,7 @@ class WorkflowTests(unittest.TestCase):
         (p/'.airfile-target.json').write_text(json.dumps(dict(tier=tier,id=str(uuid.uuid4()))))
         os.environ['AIRFILE_BACKUP_'+tier]=str(p);return p
     def external(self):
-        data={k:[] for k in bamid.KINDS};data['record']=['DOC-0000042-R']
+        data={k:[] for k in bamid.KINDS};data['record']=['DOC-0000042-P']
         f=self.base/'inventory';f.write_text(json.dumps(data))
         cmd=[sys.executable,str(Path(bamid.__file__).resolve()),'--db',str(self.base/'issuer.sqlite')]
         ident=subprocess.check_output(cmd+['init','--inventory',str(f)],text=True).strip()
@@ -79,7 +79,7 @@ class WorkflowTests(unittest.TestCase):
         legacy=self.base/'legacy';legacy.mkdir()
         with contextlib.closing(db(legacy)) as c,c:
             c.execute('CREATE TABLE families(asn INTEGER PRIMARY KEY AUTOINCREMENT,doc TEXT UNIQUE)')
-            c.execute("INSERT INTO families VALUES(42,'DOC-0000042-R')")
+            c.execute("INSERT INTO families VALUES(42,'DOC-0000042-P')")
         init(legacy)
         self.assertEqual(controls.act(legacy,dict(action='reserve',key='after'))['doc'],bamid.checked('DOC-0000043'))
     def test_private_productions_and_public_boundary(self):

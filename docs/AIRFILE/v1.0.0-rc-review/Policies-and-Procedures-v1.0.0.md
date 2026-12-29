@@ -13,7 +13,7 @@
 
 ### SOP-02: Single Minting Authority & Identifier Discipline
 - **Rule:** Only `id_service` (running `bamid` logic behind `sync.writer_lease` `fencing_epoch`) mints real IDs. Never open SQLite authority files over SMB. Never mint legacy `TMP-` or retired PR #17 `PP-DOC-...` labels.
-- **Check Digits:** Target standard for all checked IDs (`TT-ID`, `WEBID`, `DOCID`, `ORQ`, `OPR`, `ARC`, `CKO`) is **ISO 7064 Mod 37,36** (`0-9A-Z`; 100% single-char substitution, ~99.84% adjacent transposition). *(Current implementation note: `airfile/bamid.py` still defaults `AIRFILE_CHECK_ALGO` to legacy `crc32_mod26` pending legacy test-fixture migration; set `AIRFILE_CHECK_ALGO=iso7064_mod37_36` until default flips.)*
+- **Check Digits:** Target standard for all checked IDs (`TT-ID`, `WEBID`, `DOCID`, `ORQ`, `OPR`, `ARC`, `CKO`) is **ISO 7064 Mod 37,36** (`0-9A-Z`; 100% single-char substitution, ~99.84% adjacent transposition). *(Default enforced in `airfile/bamid.py`: `AIRFILE_CHECK_ALGO` defaults to `iso7064_mod37_36`; `crc32_mod26` is retained solely as an explicit legacy-verification flag.)*
 - **Offline Rule:** Devices with `may_mint_offline = true` may mint sequential IDs **only** from pre-leased non-overlapping `sync.sequence_block` ranges; random IDs minted offline stay `provisional` and must **never** be printed, labeled, or published until confirmed.
 
 ### SOP-03: API-First Paperless-ngx & Physical Paper Scanning
@@ -52,8 +52,8 @@
 
 ### SOP-09: Retention, Deletion Gate & Break-Glass Override
 - **Rule:** **Zero permanent archival destruction** until Rose's retention register exists **and** `roK` + **all 8 approvers** (`Lenny`, `Fin`, `Vera`, `Bob`, `Rex IT`, `Myra`, `Hector`, `Rose`) approve. Any single `no-go` blocks.
-- **Routine Scratch Cleanup:** Permitted after verified copy promotion + backup SHA-256 + recent readback (`ids.restore_verification`). *(Current code note: `airfile/deletion.py` currently requires **file-by-file** SHA-256 hashes, not pack-level.)*
-- **Break-Glass Override:** Target policy is human **`bamadmin`** interactive session only (never routine login, never HTTP desk, never bots/service accounts), 3 exact warnings acknowledged in order, exact manifest-bound `BREAK-GLASS <manifest_sha256>` confirmation, logged immutably to `ids.deletion_audit`. *(Current code note: `airfile/deletion.py` still sets `HUMAN_ADMIN = "KevinBaron"` pending final rename.)*
+- **Routine Scratch Cleanup:** Permitted after verified copy promotion + backup SHA-256 + recent readback (`ids.restore_verification`). *(Intentional hardening: `airfile/deletion.py` enforces **file-by-file** SHA-256 verification, which is stricter than pack-level readback.)*
+- **Break-Glass Override:** Target policy is human **`bamadmin`** interactive session only (never routine login, never HTTP desk, never bots/service accounts), 3 exact warnings acknowledged in order, exact manifest-bound `BREAK-GLASS <manifest_sha256>` confirmation, logged immutably to `ids.deletion_audit`. *(Aligned: `airfile/deletion.py` sets `HUMAN_ADMIN = "bamadmin"`.)*
 
 ### SOP-10: P0 Access & Security Hygiene
 - 2FA enabled on `bamadmin`, `KevinBaron`, GitHub, Neon, Backblaze B2, and Cloudflare.

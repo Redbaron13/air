@@ -12,7 +12,7 @@ Back to [[00 Start Here]]
 
 > [!IMPORTANT]
 > **v1.0.0-rc Rules Applied Across This Note (See [[28 v0.9.1 Revision Rationale and Change Summary]]):**
-> - **Check algorithm:** **ISO 7064 Mod 37,36** (pure `0-9A-Z`, 100% single-char typo detection) across `TT-ID`, `WEBID`, `DOCID`, `ORQ`, `OPR`, `ARC`, and `CKO`. Verified examples: `TTA0001-H4C7E3S3E-Q`, `TTA0002-H4CF5KZNW-N`, `W-7KQ2M9XD-T`, `DOC-0000001-A`, `ARC-2026-00001-Z`, `CKO-3VJ8T4RP-M`. *(Supersedes v0.9 CRC-32 mod 26/36.)*
+> - **Check algorithm:** **ISO 7064 Mod 37,36** (pure `0-9A-Z`, 100% single-char typo detection) across `AIRID` (`AIR-`), `NASID` (`N-`), `TT-ID`, `WEBID`, `DOCID`, `ORQ`, `OPR`, `ARC`, and `CKO`. Verified examples: `AIR-5F86A1E4-9-AA0001`, `TTA00001-H4C7E3S3E-B`, `TTA0002-H4CF5KZNW-N`, `W-7KQ2M9XD-T`, `DOC-0000001-A`, `ARC-2026-00001-Z`, `CKO-3VJ8T4RP-M`. *(Supersedes v0.9 CRC-32 mod 26/36.)*
 > - **`TT-ID` (Decision 1A):** `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}` (20 chars, fixed 5-digit, natural A–Z sort, opaque 3-char Crockford `VVV`, neighbor rule dropped, `2,599,999` cap, zero rollover).
 > - **`TMP`:** **Deprecated for new media** (legacy crosswalk only; `TT-ID` is sole pre-master ID).
 > - **Website `PPID`:** `SEQ` expanded to **6 digits** (`000001–999999`); `ROLE` = `B` (Before), `A` (After) — no slash; `SHOOT` = **1-hour slots × 4** (max 4 visits/hr + `capture_utc` in DB, **NO `mtime` fallback**); unified `_1920w` / `_1080p` / `_thumb` / `_proof` renditions; `id_service` delegated minting.
@@ -27,6 +27,8 @@ This note lists every ID type found in the sources: the Dec 2 AIRFILE spec (`AIR
 
 | ID | Format | Example | Minted by | Check letter |
 | --- | --- | --- | --- | --- |
+| **`AIRID` (`AIR-`)** | `AIR-{UUID8}-{C}-{LL}{NNNN}` (21 chars; `AA0001..ZZ9999`, `6,759,999` cap) | `AIR-5F86A1E4-9-AA0001` | `id_service` / `airfile/airid.py` | ISO 7064 Mod 37,36 (split) |
+| **`NASID`** | `N-{T}-{UUID6}-{SEQ6}-{C}` (`bamnas` drive ONLY) | `N-D-A7C3E1-000001-<C>` | `id_service` / `airfile/nasid.py` | ISO 7064 Mod 37,36 |
 | IntakeTag | UUIDv7 | `01a23808-f1c0-73c1-9e47-b2d05f86a1e4` | `bamid` | None (UUID) |
 | content_id | 64 hex chars, SHA-256 of the bytes | SHA-256 value | `bamid hash` | None |
 | TMP *(deprecated)* | Legacy crosswalk only — replaced by `TT-ID` for new media | `TMP-A0001-AA-26N18-KQ7P-0N0001N` (historical) | Legacy only | Legacy CRC-32 |
@@ -62,7 +64,7 @@ This note lists every ID type found in the sources: the Dec 2 AIRFILE spec (`AIR
 | Bates | matter token + 6 digits | `OAL01234-000001` | Assigned at production (Rose) | None |
 | exhibit_id | exhibit label | `D-12` | On the produced version | None |
 
-Retired: `REC-NNNNNNN-C` (Rose records v2; nothing minted), `TMP` (deprecated for new media in v0.9.1/v1.0.0-rc; legacy crosswalk only), and PR #17 `PP-` pre-pipeline IDs plus the `PP-DOC-...` link label (retired into the read-only `expired` schema per Kevin Dec 21, N15). "PermID" is now `WEBID` (internal-only).
+Retired: `REC-NNNNNNN-C` (Rose records v2; nothing minted), `TMP` (deprecated for new media in v0.9.1/v1.0.0-rc; legacy crosswalk only), and PR #17 `PP-` pre-pipeline IDs plus the `PP-DOC-...` link label (retired into the read-only `expired` schema per Kevin Dec 21, N15). "PermID" is now `WEBID` (internal-only). All other IDs (`AIRID`, `NASID`, `CATID`, `TT-ID`, `PPID`, `WEBID`, `IVID`, `CLIENT5`, `CKO`, `ASN`, `DOCID`, `ORQ`, `OPR`, `ARC`) remain **100% active**.
 
 ## 2. Check-character rule: ISO 7064 Mod 37,36 [v1.0.0-rc]
 
@@ -323,6 +325,24 @@ Sources: `docs/AIRFILE/Identifier-Repository.md` (effective Dec 12, 2026), `pipe
 1. **Exact byte copy (same SHA-256):** gets no new ID. It is recorded as an additional copy of the existing `TT-ID`.
 2. **Different bytes, relationship unknown:** gets its own `TT-ID`, and may be flagged as a possible relative of an earlier item if it looks alike or shares a source. It is not labeled `D` or `V` yet.
 3. **Relationship confirmed** by a person, or by a record that the file was exported from a known parent: `D001` (non-byte-identical duplicate, e.g. re-download/recompress) or `V001` (version, e.g. edit/crop/grade) is recorded in the registry column under the original `TT-ID`.
+
+### 3.25 AIRID (`AIR-`) — system-wide universal file/record ID (v1.0.0-rc, locked 2026-12-29)
+
+- **Format:** **`AIR-{UUID8}-{C}-{LL}{NNNN}`** (**21 chars** total).
+  - `AIR-`: Literal namespace prefix (zero collision with any active or retired AIR prefix).
+  - `{UUID8}`: Last 8 uppercase hex chars of the full RFC 9562 UUIDv7 (full 32-hex UUIDv7 stored in `ids.air_record` / `air_uid`).
+  - `{C}`: **ISO 7064 Mod 37,36** check character (`0-9A-Z`) splitting `{UUID8}` and `{LL}{NNNN}`, computed over `AIR{UUID8}{LL}{NNNN}` (100% single-char substitution, ~99.84% adjacent transposition).
+  - `{LL}{NNNN}`: Natural A→Z sorting counter in exact **10,000-file segments** (`AA0001..AA9999`, `AB0000..ZZ9999`; `AA0000` reserved; **`6,759,999` cap**).
+- **Verified examples** (using UUIDv7 `01A23808F1C073C19E47B2D05F86A1E4`):
+  - `seq=1`: `AIR-5F86A1E4-9-AA0001`
+  - `seq=9999`: `AIR-5F86A1E4-J-AA9999`
+  - `seq=10000`: `AIR-5F86A1E4-G-AB0000`
+  - `seq=6759999`: `AIR-5F86A1E4-C-ZZ9999`
+- **Role boundary (vs. `NASID`):**
+  - **`AIRID` (`AIR-`)** = system-wide across the **entire Baron RMS** (`bamnas`, Mac/PC, SD cards, Paperless, external cold drives, OneDrive/Google/Dropbox, Backblaze B2, Cloudflare R2).
+  - **`NASID` (`N-{T}-{UUID6}-{SEQ6}-{C}`)** = strictly for durable files stored on **`bamnas` only** (`biz.*` tables).
+- **Active ID preservation:** Adding `AIRID` does **not** retire any active domain ID (`TT-ID`, `PPID`, `WEBID`, `IVID`, `CLIENT5`, `CKO`, `ASN`, `DOCID`, `ORQ`, `OPR`, `ARC`, `NASID`, `CATID`). Only `TMP-`, legacy `REC-`, and PR #17 `PP-DOC-...` / `PP-...-<TAIL6>` are retired.
+- **Implementation:** `airfile/airid.py` (unit tests: `airfile/test_airid.py`), PostgreSQL table `ids.air_record` in `22 Identifier Database Design.sql` (`53` tables total).
 
 ## 4. Links between IDs
 
