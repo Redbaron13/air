@@ -132,8 +132,9 @@ def write_identifier_repository(
 # v1.0.0-rc merged Website PPID helpers (PR #17 `build_pp_id` above is RETIRED
 # into `expired` schema per Dec 21, 2026 — retained here only for legacy reads).
 # ---------------------------------------------------------------------------
-from airfile.v1_ids import (  # noqa: E402,F401
-    WEBSITE_PPID_RE,
-    build_website_ppid,
-    validate_website_ppid,
-)
+from pipeline.air._v1_ids_loader import load_v1_ids  # noqa: E402
+
+_v1_ids = load_v1_ids()
+WEBSITE_PPID_RE = _v1_ids.WEBSITE_PPID_RE
+build_website_ppid = _v1_ids.build_website_ppid
+validate_website_ppid = _v1_ids.validate_website_ppid
