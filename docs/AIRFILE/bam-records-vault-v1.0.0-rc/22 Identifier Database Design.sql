@@ -617,19 +617,54 @@ CREATE TABLE ids.audit_log (
 -- =============================================================================
 -- 16. BUSINESS-WIDE REGISTRY & EXPIRED REPOSITORY
 -- =============================================================================
+CREATE TABLE biz.owner (
+    owner_code        text PRIMARY KEY CHECK (owner_code ~ '^[A-Z]{2,4}$'),
+    label             text NOT NULL,
+    default_nas_share text NOT NULL DEFAULT '',
+    active            boolean NOT NULL DEFAULT true,
+    updated_at        timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE biz.catid (
+    catid                   text PRIMARY KEY,
+    owner_code              text NOT NULL REFERENCES biz.owner(owner_code),
+    scope_code              text NOT NULL,
+    label                   text NOT NULL,
+    default_nas_folder      text NOT NULL DEFAULT '',
+    default_cloud_b_allowed boolean NOT NULL DEFAULT false,
+    active                  boolean NOT NULL DEFAULT true,
+    updated_at              timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE biz.nasid_counter (
+    file_type       char(1) PRIMARY KEY CHECK (file_type IN ('D','S','P','I','V','A','C','E','K','B','X')),
+    next_val        bigint NOT NULL DEFAULT 1 CHECK (next_val BETWEEN 1 AND 999999)
+);
 CREATE TABLE biz.item (
-    biz_uid         uuid PRIMARY KEY,
-    biz_id          text UNIQUE,
-    sha256          char(64) REFERENCES ids.content(sha256),
-    file_type       text NOT NULL,
-    category        text,
-    storage         text NOT NULL,
-    path            text NOT NULL,
-    bytes           bigint CHECK (bytes > 0),
-    mime_type       text,
-    inventory_state text NOT NULL DEFAULT 'inventoried',
-    created_at      timestamptz NOT NULL DEFAULT now(),
+    biz_uid           uuid PRIMARY KEY,
+    nasid             text UNIQUE CHECK (nasid IS NULL OR nasid ~ '^N-[DSPIVACEKBX]-[0-9A-F]{6}-[0-9]{6}-[0-9A-Z]$'),
+    biz_id            text UNIQUE,
+    sha256            char(64) REFERENCES ids.content(sha256),
+    file_type         text NOT NULL,
+    category          text,
+    storage           text NOT NULL,
+    path              text NOT NULL,
+    original_filename text,
+    managed_copy_path text,
+    tax_year          smallint,
+    filing_date       date,
+    cloud_b_allowed   boolean NOT NULL DEFAULT false,
+    bytes             bigint CHECK (bytes > 0),
+    mime_type         text,
+    inventory_state   text NOT NULL DEFAULT 'inventoried',
+    created_at        timestamptz NOT NULL DEFAULT now(),
     UNIQUE (storage, path)
+);
+CREATE TABLE biz.item_catid (
+    biz_uid         uuid NOT NULL REFERENCES biz.item(biz_uid),
+    catid           text NOT NULL REFERENCES biz.catid(catid),
+    is_primary      boolean NOT NULL DEFAULT false,
+    assigned_by     text NOT NULL DEFAULT 'kevin',
+    assigned_at     timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (biz_uid, catid)
 );
 CREATE TABLE biz.item_link (
     biz_uid         uuid NOT NULL REFERENCES biz.item(biz_uid),

@@ -64,8 +64,12 @@ jobs:
               FROM information_schema.tables
               WHERE table_type = 'BASE TABLE'
                 AND table_schema IN ('ids','priv','opra','biz','expired','sync');
-              IF tbl_count <> 48 THEN
-                RAISE EXCEPTION 'Expected 48 tables across 6 schemas, got %', tbl_count;
+              IF tbl_count <> 52 THEN
+                RAISE EXCEPTION 'Expected 52 tables across 6 schemas, got %', tbl_count;
+              END IF;
+              -- Verify NASID & CATID v1.0 tables
+              IF to_regclass('biz.owner') IS NULL OR to_regclass('biz.catid') IS NULL OR to_regclass('biz.nasid_counter') IS NULL OR to_regclass('biz.item_catid') IS NULL THEN
+                RAISE EXCEPTION 'Missing biz.* NASID/CATID v1.0 tables';
               END IF;
               -- Verify GRADED status allowed in CHECK constraint
               IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='ids.document_version'::regclass AND contype='c' AND pg_get_constraintdef(oid) LIKE '%GRADED%') THEN
