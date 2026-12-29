@@ -140,6 +140,7 @@ class PpIdsAndR2DatabaseTests(unittest.TestCase):
             self.assertEqual(asset["workflow_state"], "NEEDS_TIMESTAMP_REVIEW")
             journal.update_asset(
                 asset["temp_id"],
+                captured_at="2026-12-11T15:00:00Z",
                 latitude=40.76,
                 longitude=-74.21,
                 alt_text="Roof inspection",

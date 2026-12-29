@@ -116,15 +116,24 @@ def assign_place_and_shoots(journal) -> dict:
         if not place or not place[0]["place_code"]:
             continue
         place_code = place[0]["place_code"]
+        dated_members = []
         moments = []
         for member in members:
             moment = parse_capture(member["captured_at"])
             if moment is None:
-                moment = resolve_timestamp(None, member["original_path"] or member["original_store"], _now())
+                # Decision 8A: never invent a shoot_code from file mtime or ingestion time.
+                journal.execute(
+                    "UPDATE assets SET place_code = ?, shoot_code = NULL WHERE temp_id = ?",
+                    (place_code, member["temp_id"]),
+                )
+                continue
+            dated_members.append(member)
             moments.append(moment)
+        if not dated_members:
+            continue
         codes = shoot_ids_for_moments(moments)
         seen = set()
-        for member, moment, code in zip(members, moments, codes):
+        for member, moment, code in zip(dated_members, moments, codes):
             if code not in seen:
                 seen.add(code)
                 journal.execute(
