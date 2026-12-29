@@ -280,8 +280,12 @@ def assign_ids(root: Path, batch: str = "A01") -> dict:
         counters = defaultdict(int)
         written = 0
         for asset in sorted(ready, key=lambda row: (row["captured_at"] or "", row["temp_id"])):
+            when = _parse_time(asset["captured_at"]) if asset["captured_at"] else None
+            if when is None:
+                # Decision 8A: never compile a 2070 ID from temp_id's 1970 placeholder.
+                journal.update_asset(asset["temp_id"], workflow_state="NEEDS_TIMESTAMP_REVIEW")
+                continue
             parsed = parse_temp_id(asset["temp_id"])
-            when = parsed["captured_at"]
             key = (when.date().isoformat(), asset["location_id"])
             counters[key] += 1
             compiled = build_compiled_id(
@@ -293,7 +297,7 @@ def assign_ids(root: Path, batch: str = "A01") -> dict:
                 parsed["unique"],
             )
             journal.update_asset(asset["temp_id"], compiled_id=compiled, workflow_state="IDENTIFIED")
-            pp_ref = asset["pp_id"] if "pp_id" in asset.keys() and asset["pp_id"] else ensure_pp_prefix(asset["temp_id"])
+            pp_ref = journal.tracking_ref_for(asset)
             journal.register_identifier(
                 compiled,
                 "compiled_id",

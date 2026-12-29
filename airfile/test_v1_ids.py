@@ -202,9 +202,119 @@ class TestV1Identifiers(unittest.TestCase):
                 urllib.request.urlopen(req, timeout=5)
             self.assertEqual(ctx.exception.code, 405)
             ctx.exception.close()
+            # DNS-rebinding protection: non-loopback Host header returns HTTP 403
+            evil_req = urllib.request.Request(f"http://127.0.0.1:{port}/api/snapshot", headers={"Host": "evil.example"})
+            with self.assertRaises(urllib.error.HTTPError) as ctx2:
+                urllib.request.urlopen(evil_req, timeout=5)
+            self.assertEqual(ctx2.exception.code, 403)
+            ctx2.exception.close()
         finally:
             srv.shutdown()
             srv.server_close()
+
+    def test_readonly_dashboard_escapes_hash_in_sqlite_filename(self) -> None:
+        import sqlite3
+        from tools import readonly_dashboard
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "catalog#review.sqlite"
+            conn = sqlite3.connect(db_path)
+            conn.execute("CREATE TABLE media_items (id INTEGER PRIMARY KEY, shoot_id TEXT)")
+            conn.execute("INSERT INTO media_items(shoot_id) VALUES ('NG636'), (NULL)")
+            conn.execute("CREATE TABLE submissions (status TEXT)")
+            conn.execute("INSERT INTO submissions(status) VALUES ('pending')")
+            conn.commit()
+            conn.close()
+            snap = readonly_dashboard.collect_snapshot(db_path, None)
+            self.assertEqual(snap["media_review"]["items"], 2)
+            self.assertEqual(snap["media_review"]["missing_shoot_holds"], 1)
+            # Ensure no bogus truncated 'catalog' file was created
+            self.assertFalse((Path(td) / "catalog").exists())
+
+    def test_neon_env_validation_and_provider_selection(self) -> None:
+        from pipeline.adapters.database import select_database
+        with self.assertRaises(ValueError):
+            resolve_sync_url(neon=True, environ={"AIR_DB_ENV": "development", "DATABASE_URL_BAM_PIPELINE": "postgresql://example/prod"})
+        with self.assertRaises(ValueError):
+            select_database({"AIR_DATABASE_PROVIDER": "neon", "AIR_DB_ENV": "staging", "NEON_DATABASE_URL": "postgresql://example/prod"})
+        dev_sel = select_database({
+            "AIR_DATABASE_PROVIDER": "neon",
+            "AIR_DB_ENV": "dev",
+            "NEON_DATABASE_URL": "postgresql://example/prod",
+            "DATABASE_URL_BAM_PIPELINE_DEV": "postgresql://example/dev",
+        })
+        self.assertEqual(dev_sel.url, "postgresql://example/dev")
+        self.assertEqual(dev_sel.env_var, "DATABASE_URL_BAM_PIPELINE_DEV")
+        missing_dev = select_database({
+            "AIR_DATABASE_PROVIDER": "neon",
+            "AIR_DB_ENV": "dev",
+            "NEON_DATABASE_URL": "postgresql://example/prod",
+        })
+        self.assertIsNone(missing_dev.url)
+
+    def test_ollama_local_vs_hosted_cloud_gate(self) -> None:
+        from pipeline.air import backends
+        self.assertTrue(backends.is_local_ollama_url("http://127.0.0.1:11434"))
+        self.assertTrue(backends.is_local_ollama_url("http://192.168.1.50:11434"))
+        self.assertTrue(backends.is_local_ollama_url("http://100.80.1.2:11434"))
+        self.assertFalse(backends.is_local_ollama_url("https://ollama.example.com"))
+        with patch.dict(os.environ, {"OLLAMA_URL": "https://ollama.example.com"}):
+            with self.assertRaises(backends.BackendError):
+                backends.complete_json("ollama", "hi", asset_meta={"sensitivity": "private"}, allow_cloud_public=False)
+
+    def test_exif_timezone_and_regroup_refuse_missing_time(self) -> None:
+        from pipeline.air import ai, place_assign
+        from pipeline.air.journal import Journal
+        self.assertIsNone(ai._normalize_exif_time("2026:12:11 09:00:00"))
+        self.assertEqual(ai._normalize_exif_time("2026:12:11 09:00:00", offset_raw="-05:00"), "2026-12-11T09:00:00-05:00")
+        with tempfile.TemporaryDirectory() as td:
+            j = Journal(Path(td) / "tempID.db")
+            try:
+                j.insert_asset({"temp_id": "PAAAA_01A70000000-AA001", "media_kind": "still", "original_name": "a.jpg", "place_code": "K4P2"})
+                with self.assertRaises(place_assign.PlaceIdError):
+                    place_assign.regroup_assets(j, ["PAAAA_01A70000000-AA001"], actor="tester", reason="no date")
+                tt = v1_ids.mint_tt_id(1, "001")
+                j.register_identifier(tt, "tt_id", tt, temp_id="PAAAA_01A70000000-AA001")
+                self.assertEqual(j.tracking_ref_for({"temp_id": "PAAAA_01A70000000-AA001"}), tt)
+            finally:
+                j.close()
+
+    def test_group_assign_ids_blocks_placeholder_2070(self) -> None:
+        from pipeline.air import group
+        from pipeline.air.paths import journal_path
+        from pipeline.air.journal import Journal
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            j = Journal(journal_path(root))
+            try:
+                j.insert_asset({
+                    "temp_id": "PAAAA_01A70000000-AA001",
+                    "media_kind": "still",
+                    "original_name": "nodate.jpg",
+                    "location_id": "K4P2",
+                    "location_confidence": 0.95,
+                    "captured_at": None,
+                })
+            finally:
+                j.close()
+            res = group.assign_ids(root)
+            self.assertEqual(res["compiled"], 0)
+            j = Journal(journal_path(root))
+            try:
+                row = j.assets()[0]
+                self.assertIsNone(row["compiled_id"])
+                self.assertEqual(row["workflow_state"], "NEEDS_TIMESTAMP_REVIEW")
+            finally:
+                j.close()
+
+    def test_v1_ids_loader_works_from_airfile_cwd(self) -> None:
+        from pipeline.air._v1_ids_loader import load_v1_ids
+        prev = os.getcwd()
+        try:
+            os.chdir(_AIRFILE_DIR)
+            mod = load_v1_ids()
+            self.assertTrue(mod.validate_tt_id(mod.mint_tt_id(1, "001")))
+        finally:
+            os.chdir(prev)
 
 
 if __name__ == "__main__":

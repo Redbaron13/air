@@ -566,8 +566,8 @@ class Journal:
         metadata: dict | None = None,
     ) -> None:
         if str(pp_id).startswith("TT"):
-            from airfile.v1_ids import validate_tt_id
-            if not validate_tt_id(str(pp_id)):
+            from pipeline.air._v1_ids_loader import load_v1_ids
+            if not load_v1_ids().validate_tt_id(str(pp_id)):
                 raise ValueError(f"Invalid TT-ID: {pp_id!r}")
             checked_pp = str(pp_id)
         else:
@@ -597,6 +597,38 @@ class Journal:
                 _now_iso(),
             ),
         )
+
+    def tracking_ref_for(self, asset) -> str:
+        """Preferred crosswalk reference: minted TT-ID, else pp_id, else legacy PP-<temp_id>."""
+        temp_id = asset["temp_id"]
+        row = self.conn.execute(
+            "SELECT id_value FROM identifier_registry WHERE temp_id = ? AND id_kind = 'tt_id' ORDER BY created_at LIMIT 1",
+            (temp_id,),
+        ).fetchone()
+        if row and row["id_value"]:
+            return str(row["id_value"])
+        keys = asset.keys() if hasattr(asset, "keys") else ()
+        if "pp_id" in keys and asset["pp_id"]:
+            return str(asset["pp_id"])
+        from pipeline.air.pp_ids import ensure_pp_prefix
+        return ensure_pp_prefix(temp_id)
+
+
+    def tracking_ref_for(self, asset) -> str:
+        """Preferred crosswalk reference: minted TT-ID, else pp_id, else legacy PP-<temp_id>."""
+        temp_id = asset["temp_id"]
+        row = self.conn.execute(
+            "SELECT id_value FROM identifier_registry WHERE temp_id = ? AND id_kind = 'tt_id' ORDER BY created_at LIMIT 1",
+            (temp_id,),
+        ).fetchone()
+        if row and row["id_value"]:
+            return str(row["id_value"])
+        keys = asset.keys() if hasattr(asset, "keys") else ()
+        if "pp_id" in keys and asset["pp_id"]:
+            return str(asset["pp_id"])
+        from pipeline.air.pp_ids import ensure_pp_prefix
+        return ensure_pp_prefix(temp_id)
+
 
     def identifiers(self, id_kind: str | None = None) -> list[dict]:
         if id_kind:

@@ -97,7 +97,7 @@ def _render(journal: Journal, root: Path, asset, source: Path, label: str) -> in
             """,
             (copy_id, asset["temp_id"], asset["compiled_id"], width, str(dest), key, digest, label),
         )
-        pp_ref = asset["pp_id"] if "pp_id" in asset.keys() and asset["pp_id"] else ensure_pp_prefix(asset["temp_id"])
+        pp_ref = journal.tracking_ref_for(asset)
         journal.register_identifier(
             copy_id,
             "copy_id",

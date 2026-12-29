@@ -19,7 +19,7 @@ from typing import Any
 def _ro_query(db_path: Path, sql: str) -> list[dict[str, Any]]:
     if not db_path.is_file():
         return []
-    conn = sqlite3.connect(f"file:{db_path.resolve()}?mode=ro", uri=True, timeout=5)
+    conn = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True, timeout=5)
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA query_only = ON")
@@ -92,7 +92,21 @@ def make_handler(media_review_db: Path | None, air_db: Path | None):
 
         do_POST = do_PUT = do_DELETE = do_PATCH = _deny
 
+        def _host_allowed(self) -> bool:
+            raw = (self.headers.get("Host") or "").strip().lower()
+            if not raw:
+                return False
+            if raw.startswith("["):
+                host = raw.split("]", 1)[0] + "]"
+            else:
+                host = raw.split(":", 1)[0]
+            return host in {"127.0.0.1", "localhost", "[::1]"}
+
         def do_GET(self) -> None:
+            if not self._host_allowed():
+                self.send_response(403)
+                self.end_headers()
+                return
             snap = collect_snapshot(media_review_db, air_db)
             if self.path == "/api/snapshot":
                 payload = json.dumps(snap, indent=2).encode("utf-8")

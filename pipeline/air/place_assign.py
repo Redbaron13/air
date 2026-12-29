@@ -145,7 +145,7 @@ def assign_place_and_shoots(journal) -> dict:
                 "UPDATE assets SET place_code = ?, shoot_code = ? WHERE temp_id = ?",
                 (place_code, code, member["temp_id"]),
             )
-            pp_ref = member["pp_id"] if "pp_id" in member.keys() and member["pp_id"] else ensure_pp_prefix(member["temp_id"])
+            pp_ref = journal.tracking_ref_for(member)
             journal.register_identifier(
                 code,
                 "shoot_code",
@@ -175,7 +175,9 @@ def regroup_assets(journal, temp_ids: list[str], *, place_code: str | None = Non
         validate_location_id(target)
         chosen = shoot_code or row["shoot_code"]
         if not chosen:
-            moment = parse_capture(row["captured_at"]) or datetime.now(timezone.utc)
+            moment = parse_capture(row["captured_at"])
+            if moment is None:
+                raise PlaceIdError(f"{temp_id} has no verified capture time; pass an explicit shoot_code")
             chosen = shoot_id_for(moment, moment.hour * 4)
         validate_shoot_id(chosen)
         before = {"place_code": row["place_code"], "shoot_code": row["shoot_code"], "original_name": row["original_name"]}

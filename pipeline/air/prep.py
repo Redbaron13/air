@@ -9,7 +9,8 @@ from datetime import datetime
 from pathlib import Path
 
 from pipeline.air.identity import build_keyframe_id, build_temp_id, parse_temp_id, unique4
-from airfile.v1_ids import mint_tt_id
+from datetime import timezone
+from pipeline.air._v1_ids_loader import load_v1_ids
 from pipeline.air.journal import Journal
 from pipeline.air.paths import ensure_folders, journal_path
 from pipeline.air.tags import load_presets
@@ -159,19 +160,48 @@ def _store_original(root: Path, source: Path, digest: str) -> Path:
     return dest
 
 
-def _read_capture_timestamp(source: Path, kind: str) -> datetime | None:
-    """Read EXIF DateTimeOriginal for stills (Decision 8A: NO st_mtime fallback)."""
+def _parse_tz_offset(raw: str | None):
+    """Parse EXIF OffsetTimeOriginal (±HH:MM or Z) into a tzinfo, or None if invalid/missing."""
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if text == "Z":
+        return timezone.utc
+    if len(text) == 6 and text[0] in "+-" and text[3] == ":":
+        try:
+            hours = int(text[1:3])
+            minutes = int(text[4:6])
+            if 0 <= hours <= 14 and 0 <= minutes < 60:
+                from datetime import timedelta
+                sign = 1 if text[0] == "+" else -1
+                return timezone(sign * timedelta(hours=hours, minutes=minutes))
+        except ValueError:
+            return None
+    return None
+
+
+def _read_capture_timestamp(source: Path, kind: str) -> tuple[datetime | None, str]:
+    """Read EXIF DateTimeOriginal (Exif sub-IFD 0x8769 ONLY) + OffsetTimeOriginal.
+
+    Never uses tag 306 (Image DateTime / edit timestamp) and never substitutes file mtime.
+    Returns (utc_aware_datetime_or_none, time_source).
+    """
     if kind == "still":
         try:
             from PIL import Image
             with Image.open(source) as im:
-                exif = im.getexif()
-                raw = exif.get(36867) or exif.get(306)
+                exif_ifd = im.getexif().get_ifd(0x8769)
+                raw = exif_ifd.get(36867)  # DateTimeOriginal
+                offset_raw = exif_ifd.get(36881)  # OffsetTimeOriginal
             if isinstance(raw, str) and raw.strip():
-                return datetime.strptime(raw.strip()[:19], "%Y:%m:%d %H:%M:%S")
+                naive = datetime.strptime(raw.strip()[:19], "%Y:%m:%d %H:%M:%S")
+                tz = _parse_tz_offset(offset_raw)
+                if tz is None:
+                    return None, "exif_missing_tz"
+                return naive.replace(tzinfo=tz).astimezone(timezone.utc), "exif_dto_with_tz"
         except Exception:
-            return None
-    return None
+            return None, "unknown"
+    return None, "unknown"
 
 
 def scan(root: Path) -> dict:
@@ -213,9 +243,9 @@ def scan(root: Path) -> dict:
             )
             counts["duplicates"] += 1
             continue
-        captured = _read_capture_timestamp(source, kind)
+        captured, time_source = _read_capture_timestamp(source, kind)
         token = unique4(digest, journal.taken_uniques())
-        # temp_id retains internal handle; never use file mtime as capture date (Decision 8A).
+        # temp_id is strictly an internal handle; downstream IDs use verified assets.captured_at.
         temp_id = build_temp_id(kind, token, captured or datetime(1970, 1, 1), subfolder, sequence)
         original_store = _store_original(root, source, digest)
         resize_path = None
@@ -225,9 +255,9 @@ def scan(root: Path) -> dict:
         staged = _stage_name(root, temp_id, source.suffix.lower())
         shutil.copy2(source, staged)
         skip_reason = None if kind == "video" else "keyframes apply to video only"
-        # Decision 1A/8A: prep issues fixed 5-digit TT-ID (NOT retired PR #17 PP-ID).
+        # Decision 1A/8A: local prep marks TT-ID provisional until reconciled with id_service / sequence_block.
         tt_seq = len(journal.assets()) + 1
-        tt_id = mint_tt_id(tt_seq, "001")
+        tt_id = load_v1_ids().mint_tt_id(tt_seq, "001")
         pp_id = None  # Merged 6-digit Website PPID is issued later via id_service.
         journal.insert_asset(
             {
@@ -255,7 +285,14 @@ def scan(root: Path) -> dict:
             tt_id,
             temp_id=temp_id,
             sha256=digest,
-            metadata={"original_name": source.name, "media_kind": kind, "subfolder": subfolder, "time_source": "exif" if captured else "unknown"},
+            metadata={
+                "original_name": source.name,
+                "media_kind": kind,
+                "subfolder": subfolder,
+                "time_source": time_source,
+                "status": "provisional",
+                "sequence_source": "local_journal_provisional",
+            },
         )
         journal.register_identifier(
             temp_id,
@@ -263,11 +300,11 @@ def scan(root: Path) -> dict:
             tt_id,
             temp_id=temp_id,
             sha256=digest,
-            metadata={"original_name": source.name, "media_kind": kind},
+            metadata={"original_name": source.name, "media_kind": kind, "status": "provisional"},
         )
         counts["assets"] += 1
         if kind == "video":
-            counts["keyframes"] += _write_keyframes(journal, root, source, temp_id, pp_id)
+            counts["keyframes"] += _write_keyframes(journal, root, source, temp_id, tt_id)
     repo_file = journal.export_identifier_repository(root)
     summary = {**counts, "journal": str(journal.path), "identifier_repository": str(repo_file)}
     journal.close()
