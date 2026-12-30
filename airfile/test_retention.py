@@ -1,4 +1,4 @@
-"""Retention register enforcement. Draft register 1.0-draft.6 refuses every deletion."""
+"""Retention register enforcement. Draft register 1.0-draft.7 refuses every deletion."""
 import contextlib
 import hashlib
 import json
@@ -131,6 +131,25 @@ class RetentionRegister(unittest.TestCase):
                 "hold_years": 7,
                 "disposition": "transfer_to_A_Archives",
                 "approval_tier": "permanent",
+                "permanent_subset": {
+                    "document_types": ["complaint", "answer", "pleading"],
+                    "kevin_designated_files": True,
+                    "refuse_if_document_type_unknown": True,
+                    "disposition": "permanent",
+                },
+            },
+            "litigation_repository": {
+                "legal_hold": False,
+                "disposable": True,
+                "share": "K_Personal/",
+                "trigger_event": "kevin_marked_obsolete_or_outdated",
+                "hold": "permanent_unless_kevin_marks_obsolete_or_outdated",
+                "hold_years": 4,
+                "disposition": "destroy",
+                "approval_tier": "permanent",
+                "after_hold": "add_to_removal_queue",
+                "auto_delete": False,
+                "inherit_source_retention": True,
             },
             "litigation_beacham_v_baron": {
                 "legal_hold": True,
@@ -190,10 +209,16 @@ class RetentionRegister(unittest.TestCase):
         self.assertEqual(digest, pin["sha256"])
         self.assertEqual(digest, deletion.PINNED_REGISTER_SHA256)
         register = json.loads(raw)
-        self.assertEqual(register["version"], "1.0-draft.6")
+        self.assertEqual(register["version"], "1.0-draft.7")
+        self.assertEqual(len(register["classes"]), 41)
         self.assertTrue(register["classes"])
         for name, entry in register["classes"].items():
             self.assertIs(entry["disposable"], False, name)
+        self.assertIn("litigation_repository", register["classes"])
+        self.assertEqual(
+            register["classes"]["litigation_repository"]["hold"],
+            "permanent_unless_kevin_marks_obsolete_or_outdated",
+        )
         for name in ("bam_insurance_claims", "litigation_beacham_v_baron", "litigation_other_matters"):
             self.assertEqual(register["classes"][name]["hold_years"], 7, name)
             self.assertNotIn("buffer_years", register["classes"][name], name)
@@ -213,7 +238,7 @@ class RetentionRegister(unittest.TestCase):
         register = json.loads(MASTER.read_text())
         for name in register["classes"]:
             item = self._member(f"{name}.txt", name, name, trigger_date="2000-01-01")
-            with self.assertRaisesRegex(ValueError, "not disposable|legal hold|permanent|hold|retention"):
+            with self.assertRaisesRegex(ValueError, "not disposable|legal hold|permanent|hold|retention|metadata"):
                 controls.act(self.root, {
                     "action": "retire",
                     "files": [item],
@@ -411,18 +436,23 @@ class RetentionRegister(unittest.TestCase):
             ("seventh-anniversary", seventh.isoformat(), True),
             ("day-after-seventh", (seventh - timedelta(days=1)).isoformat(), False),
         )
-        for label, trigger, refused in cases:
-            item = self._member(f"K_Personal/{label}.txt", label, "litigation_other_matters", trigger_date=trigger)
-            if refused:
-                with self.assertRaisesRegex(ValueError, "retention"):
-                    deletion._check_retention([item], register)
-            else:
-                tiers = deletion._check_retention([item], register)
-                self.assertEqual(tiers, ["permanent"])
-                retain_until = deletion._item_retain_until(item, register["classes"]["litigation_other_matters"], register["classes"])
-                eight = deletion._add_years(date.fromisoformat(trigger), 8)
-                self.assertLess(retain_until, eight)
-                self.assertEqual(retain_until, deletion._add_years(date.fromisoformat(trigger), 7))
+        with contextlib.closing(db(self.root)) as c, c:
+            for label, trigger, refused in cases:
+                item = self._member(f"K_Personal/{label}.txt", label, "litigation_other_matters", trigger_date=trigger)
+                deletion.put_record_metadata(c, {
+                    "path": item["path"], "sha256": item["sha256"],
+                    "record_class": "litigation_other_matters", "document_type": "correspondence",
+                })
+                if refused:
+                    with self.assertRaisesRegex(ValueError, "retention"):
+                        deletion._check_retention([item], register, c)
+                else:
+                    tiers = deletion._check_retention([item], register, c)
+                    self.assertEqual(tiers, ["permanent"])
+                    retain_until = deletion._item_retain_until(item, register["classes"]["litigation_other_matters"], register["classes"])
+                    eight = deletion._add_years(date.fromisoformat(trigger), 8)
+                    self.assertLess(retain_until, eight)
+                    self.assertEqual(retain_until, deletion._add_years(date.fromisoformat(trigger), 7))
 
     def test_per_row_buffer_years_is_refused(self):
         fixture = self._fixture_register()
@@ -509,3 +539,122 @@ class RetentionRegister(unittest.TestCase):
     def test_feb_29_hold_rolls_to_feb_28(self):
         self.assertEqual(deletion._add_years(date(2016, 2, 29), 1), date(2017, 2, 28))
         self.assertEqual(deletion._add_years(date(2016, 2, 29), 4), date(2020, 2, 29))
+
+    def _store(self, item, **meta):
+        with contextlib.closing(db(self.root)) as c, c:
+            deletion.put_record_metadata(c, {"path": item["path"], "sha256": item["sha256"], **meta})
+
+    def _kevin_session(self):
+        env = {k: v for k, v in os.environ.items() if k not in deletion.BOT_ENV}
+        stacked = contextlib.ExitStack()
+        stacked.enter_context(patch.dict(os.environ, env, clear=True))
+        stacked.enter_context(patch("deletion.getpass.getuser", return_value="bamadmin"))
+        try:
+            import pwd
+        except ImportError:
+            pwd = None
+        if pwd is not None:
+            stacked.enter_context(patch.object(pwd, "getpwuid", side_effect=lambda _u: type("P", (), {"pw_name": "bamadmin"})()))
+        return stacked
+
+    def test_litigation_permanent_subset_and_unknown_types_are_refused(self):
+        self._install_fixture()
+        old = "2000-01-01"
+        complaint = self._member("K_Personal/complaint.txt", "complaint", "litigation_other_matters", trigger_date=old)
+        self._store(complaint, record_class="litigation_other_matters", document_type="complaint")
+        with self.assertRaisesRegex(ValueError, "permanent|Complaint|pleading"):
+            controls.act(self.root, {"action": "retire", "files": [complaint], "evidence": self._evidence(complaint), "kind": "permanent", "approvals": self._approvals()})
+        missing = self._member("K_Personal/missing-type.txt", "missing-type", "litigation_other_matters", trigger_date=old)
+        with self.assertRaisesRegex(ValueError, "metadata|missing"):
+            controls.act(self.root, {"action": "retire", "files": [missing], "evidence": self._evidence(missing), "kind": "permanent", "approvals": self._approvals()})
+        unknown = self._member("K_Personal/unknown-type.txt", "unknown-type", "litigation_other_matters", trigger_date=old)
+        self._store(unknown, record_class="litigation_other_matters", document_type="mystery_filing")
+        with self.assertRaisesRegex(ValueError, "unknown"):
+            controls.act(self.root, {"action": "retire", "files": [unknown], "evidence": self._evidence(unknown), "kind": "permanent", "approvals": self._approvals()})
+        designated = self._member("K_Personal/designated.txt", "designated", "litigation_other_matters", trigger_date=old)
+        self._store(designated, record_class="litigation_other_matters", document_type="correspondence")
+        with self._kevin_session():
+            controls.act(self.root, {"action": "retention-keep-forever", "path": designated["path"], "sha256": designated["sha256"], "interactive": True})
+        with self.assertRaisesRegex(ValueError, "permanent|Kevin"):
+            controls.act(self.root, {"action": "retire", "files": [designated], "evidence": self._evidence(designated), "kind": "permanent", "approvals": self._approvals()})
+        known = self._member("K_Personal/letter.txt", "letter", "litigation_other_matters", trigger_date=old)
+        self._store(known, record_class="litigation_other_matters", document_type="correspondence")
+        result = controls.act(self.root, {"action": "retire", "files": [known], "evidence": self._evidence(known), "kind": "permanent", "approvals": self._approvals()})
+        self.assertEqual(result["path"], "verified-backup")
+
+    def test_request_document_type_disagreement_and_class_mismatch_are_refused(self):
+        self._install_fixture()
+        item = self._member("K_Personal/relabel.txt", "relabel", "litigation_other_matters", trigger_date="2000-01-01", document_type="correspondence")
+        self._store(item, record_class="litigation_other_matters", document_type="complaint")
+        with self.assertRaisesRegex(ValueError, "disagrees"):
+            controls.act(self.root, {"action": "retire", "files": [item], "evidence": self._evidence(item), "kind": "permanent", "approvals": self._approvals()})
+        other = self._member("K_Personal/wrong-class.txt", "wrong-class", "bam_bookkeeping", trigger_date="2000-01-01")
+        self._store(other, record_class="litigation_other_matters", document_type="complaint")
+        with self.assertRaisesRegex(ValueError, "disagrees|class"):
+            controls.act(self.root, {"action": "retire", "files": [other], "evidence": self._evidence(other), "kind": "permanent", "approvals": self._approvals()})
+
+    def test_repository_mark_queue_unmark_and_kevin_gate(self):
+        self._install_fixture()
+        source = self._member("K_Personal/source-letter.txt", "source-letter", "litigation_other_matters", trigger_date="2000-01-01")
+        item = self._member("K_Personal/repo-copy.txt", "repo-copy", "litigation_repository", trigger_date="2000-01-01")
+        self._store(source, record_class="litigation_other_matters", document_type="correspondence")
+        self._store(
+            item, record_class="litigation_repository", document_type="correspondence",
+            source_record_class="litigation_other_matters", source_trigger_date="2000-01-01",
+            source_document_type="correspondence", source_path=source["path"], source_sha256=source["sha256"],
+        )
+        with self.assertRaisesRegex(ValueError, "permanent|obsolete"):
+            controls.act(self.root, {"action": "retire", "files": [item], "evidence": self._evidence(item), "kind": "permanent", "approvals": self._approvals()})
+        with self.assertRaisesRegex(ValueError, "bamadmin|interactive|bots"):
+            controls.act(self.root, {"action": "retention-mark-obsolete", "path": item["path"], "sha256": item["sha256"], "obsolete_status": "obsolete", "interactive": True})
+        with self._kevin_session():
+            marked = controls.act(self.root, {
+                "action": "retention-mark-obsolete", "path": item["path"], "sha256": item["sha256"],
+                "obsolete_status": "obsolete", "interactive": True, "marked_date": "1999-01-01", "marked_by": "Rose",
+            })
+        self.assertEqual(marked["marked_by"], "Kevin")
+        self.assertEqual(marked["marked_date"], deletion._today())
+        with self.assertRaisesRegex(ValueError, "retention"):
+            controls.act(self.root, {"action": "retire", "files": [item], "evidence": self._evidence(item), "kind": "permanent", "approvals": self._approvals()})
+        with contextlib.closing(db(self.root)) as c:
+            self.assertEqual(deletion.removal_queue(c), [])
+            c.execute("UPDATE retention_record_meta SET marked_date=? WHERE path=?", ("2000-01-01", item["path"]))
+            queued = deletion.removal_queue(c)
+        self.assertEqual(len(queued), 1)
+        self.assertFalse(queued[0]["auto_delete"])
+        self.assertTrue(Path(item["path"]).exists())
+        with self._kevin_session():
+            controls.act(self.root, {"action": "retention-unmark-obsolete", "path": item["path"], "sha256": item["sha256"], "interactive": True})
+        with self.assertRaisesRegex(ValueError, "permanent|obsolete"):
+            controls.act(self.root, {"action": "retire", "files": [item], "evidence": self._evidence(item), "kind": "permanent", "approvals": self._approvals()})
+        with contextlib.closing(db(self.root)) as c:
+            self.assertEqual(deletion.removal_queue(c), [])
+            with self.assertRaisesRegex(Exception, "immutable"):
+                c.execute("DELETE FROM retention_mark_log")
+
+    def test_repository_source_hold_period_permanent_and_unknown_are_refused(self):
+        self._install_fixture()
+        today = date.fromisoformat(deletion._today())
+        recent = today.isoformat()
+        cases = (
+            ("held-source", {"source_record_class": "litigation_beacham_v_baron", "source_trigger_date": "2000-01-01", "source_document_type": "correspondence"}, "legal hold|permanent"),
+            ("recent-source", {"source_record_class": "litigation_other_matters", "source_trigger_date": recent, "source_document_type": "correspondence"}, "retention|period"),
+            ("permanent-source", {"source_record_class": "litigation_other_matters", "source_trigger_date": "2000-01-01", "source_document_type": "complaint"}, "permanent"),
+            ("unknown-source", {"source_record_class": "", "source_trigger_date": "", "source_document_type": ""}, "unknown"),
+            ("repo-source", {"source_record_class": "litigation_repository", "source_trigger_date": "2000-01-01", "source_document_type": "correspondence"}, "litigation_repository|permanent"),
+        )
+        for label, source, pattern in cases:
+            item = self._member(f"K_Personal/{label}.txt", label, "litigation_repository", trigger_date="2000-01-01")
+            self._store(item, record_class="litigation_repository", document_type="correspondence", **source)
+            with self._kevin_session():
+                controls.act(self.root, {"action": "retention-mark-obsolete", "path": item["path"], "sha256": item["sha256"], "obsolete_status": "outdated", "interactive": True})
+            with contextlib.closing(db(self.root)) as c, c:
+                c.execute("UPDATE retention_record_meta SET marked_date=? WHERE path=?", ("2000-01-01", item["path"]))
+            with self.assertRaisesRegex(ValueError, pattern):
+                controls.act(self.root, {"action": "retire", "files": [item], "evidence": self._evidence(item), "kind": "permanent", "approvals": self._approvals()})
+
+    def test_filed_nj_return_check_still_refuses(self):
+        self._install_fixture()
+        item = self._member("B_BAM/nj-return-again.txt", "nj-return-again", "bam_tax_nj_business", trigger_date="2000-01-01", filed_return=True)
+        with self.assertRaisesRegex(ValueError, "permanent"):
+            controls.act(self.root, {"action": "retire", "files": [item], "evidence": self._evidence(item), "kind": "permanent", "approvals": self._approvals()})

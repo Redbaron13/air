@@ -32,7 +32,17 @@ RETENTION_OWNER = "roK"
 APPROVERS = ("Lenny", "Fin", "Vera", "Bob", "Rex IT", "Myra", "Hector", "Rose")
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REGISTER_PATH = REPO_ROOT / "config" / "retention-register.json"
-PINNED_REGISTER_SHA256 = "a3a3b1e2a18838cb02ef3dc6110728435852bd06ed534e72867583b0ecc31ee9"
+PINNED_REGISTER_SHA256 = "61b23e27b56564cebebd818095e064abe5140e3ccf1a2062a846098743e606a3"
+REPOSITORY_HOLD = "permanent_unless_kevin_marks_obsolete_or_outdated"
+# Provisional allowlist for Kevin/Rose to confirm. Anything else is refused as unknown.
+KNOWN_NON_PERMANENT_DOCUMENT_TYPES = frozenset({
+    "correspondence",
+    "discovery",
+    "exhibit",
+    "invoice",
+    "other_non_pleading",
+})
+MARK_VALUES = frozenset({"obsolete", "outdated"})
 OPTIONAL_NAS_REGISTER = "A_Archives/_admin/retention/retention-register.json"
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 SKIP_SHARES = {"various", "offline_drives"}
@@ -83,6 +93,37 @@ CREATE TRIGGER IF NOT EXISTS deletion_audit_no_update BEFORE UPDATE ON deletion_
 BEGIN SELECT RAISE(ABORT, 'deletion audit is immutable'); END;
 CREATE TRIGGER IF NOT EXISTS deletion_audit_no_delete BEFORE DELETE ON deletion_audit
 BEGIN SELECT RAISE(ABORT, 'deletion audit is immutable'); END;
+CREATE TABLE IF NOT EXISTS retention_record_meta(
+    path TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    record_class TEXT,
+    document_type TEXT,
+    keep_forever INTEGER NOT NULL DEFAULT 0,
+    obsolete_status TEXT,
+    marked_date TEXT,
+    marked_by TEXT,
+    source_record_class TEXT,
+    source_trigger_date TEXT,
+    source_document_type TEXT,
+    source_path TEXT,
+    source_sha256 TEXT,
+    legal_hold INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(path, sha256)
+);
+CREATE INDEX IF NOT EXISTS retention_record_meta_hash ON retention_record_meta(sha256);
+CREATE TABLE IF NOT EXISTS retention_mark_log(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    path TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    detail TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS retention_mark_log_no_update BEFORE UPDATE ON retention_mark_log
+BEGIN SELECT RAISE(ABORT, 'retention mark log is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS retention_mark_log_no_delete BEFORE DELETE ON retention_mark_log
+BEGIN SELECT RAISE(ABORT, 'retention mark log is immutable'); END;
 """
 
 
@@ -235,6 +276,17 @@ def _validate_register(register):
             raise ValueError(
                 f"Record class {name!r} has per-row buffer_years; hold_years must be the full period."
             )
+        if "decision_history" in entry and not isinstance(entry.get("decision_history"), list):
+            raise ValueError(f"Record class {name!r} has an invalid decision_history field.")
+        if "permanent_subset" in entry and not isinstance(entry.get("permanent_subset"), dict):
+            raise ValueError(f"Record class {name!r} has an invalid permanent_subset field.")
+        if "obsolete_mark" in entry and not isinstance(entry.get("obsolete_mark"), dict):
+            raise ValueError(f"Record class {name!r} has an invalid obsolete_mark field.")
+        if name == "litigation_repository":
+            if entry.get("hold") != REPOSITORY_HOLD:
+                raise ValueError("litigation_repository must use the obsolete-or-outdated hold.")
+            if entry.get("auto_delete") is not False:
+                raise ValueError("litigation_repository must not auto-delete.")
     return register
 
 
@@ -285,8 +337,289 @@ def _path_overlaps(path, prefixes):
     return False
 
 
-def _noncomputable_hold(entry):
+def _current_user():
+    try:
+        import pwd
+        return pwd.getpwuid(os.getuid()).pw_name
+    except (ImportError, AttributeError, KeyError):
+        return getpass.getuser()
+
+
+def _kevin_gate(request):
+    user = _current_user()
+    reason = break_glass_blocked(user, request)
+    if reason:
+        raise ValueError("Retention marks require the human admin bamadmin interactive session. " + reason)
+    return user
+
+
+def _row_dict(row):
+    return dict(row) if row is not None else None
+
+
+def put_record_metadata(c, meta):
+    """Store catalog metadata used by retention checks. Marks and keep_forever use the Kevin gate."""
+    path = str(meta.get("path") or "").strip()
+    digest = str(meta.get("sha256") or "").strip()
+    if not path or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError("Stored retention metadata needs a path and lowercase SHA-256.")
+    existing = _lookup_metadata(c, path, digest, required=False)
+    keep_forever = int(bool(existing.get("keep_forever"))) if existing else 0
+    obsolete_status = existing.get("obsolete_status") if existing else None
+    marked_date = existing.get("marked_date") if existing else None
+    marked_by = existing.get("marked_by") if existing else None
+    c.execute(
+        """INSERT INTO retention_record_meta(
+            path,sha256,record_class,document_type,keep_forever,obsolete_status,marked_date,marked_by,
+            source_record_class,source_trigger_date,source_document_type,source_path,source_sha256,legal_hold
+        ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(path, sha256) DO UPDATE SET
+            record_class=excluded.record_class,
+            document_type=excluded.document_type,
+            source_record_class=excluded.source_record_class,
+            source_trigger_date=excluded.source_trigger_date,
+            source_document_type=excluded.source_document_type,
+            source_path=excluded.source_path,
+            source_sha256=excluded.source_sha256,
+            legal_hold=excluded.legal_hold
+        """,
+        (
+            path,
+            digest,
+            str(meta.get("record_class") or "") or None,
+            str(meta.get("document_type") or "") or None,
+            keep_forever,
+            obsolete_status,
+            marked_date,
+            marked_by,
+            str(meta.get("source_record_class") or "") or None,
+            str(meta.get("source_trigger_date") or "") or None,
+            str(meta.get("source_document_type") or "") or None,
+            str(meta.get("source_path") or "") or None,
+            str(meta.get("source_sha256") or "") or None,
+            int(bool(meta.get("legal_hold"))),
+        ),
+    )
+
+
+def _lookup_metadata(c, path, sha256, required=False):
+    if c is None:
+        if required:
+            raise ValueError("Stored retention metadata is required; disposal is refused.")
+        return None
+    path = str(path or "")
+    digest = str(sha256 or "")
+    by_path = [_row_dict(row) for row in c.execute("SELECT * FROM retention_record_meta WHERE path=?", (path,))]
+    by_hash = [_row_dict(row) for row in c.execute("SELECT * FROM retention_record_meta WHERE sha256=?", (digest,))]
+    rows = {(row["path"], row["sha256"]): row for row in by_path + by_hash}
+    if not rows:
+        if required:
+            raise ValueError("Stored retention metadata is missing; disposal is refused.")
+        return None
+    if len(rows) > 1:
+        classes = {row.get("record_class") for row in rows.values()}
+        types = {row.get("document_type") for row in rows.values()}
+        if len(classes) > 1 or len(types) > 1:
+            raise ValueError("Stored retention metadata disagrees across path and hash; disposal is refused.")
+    exact = rows.get((path, digest))
+    return exact or next(iter(rows.values()))
+
+
+def _disagree(item, meta, field):
+    if field in item and item.get(field) not in (None, "") and str(item.get(field)) != str(meta.get(field) or ""):
+        raise ValueError(f"Request {field} disagrees with stored record metadata.")
+
+
+def _permanent_types(entry):
+    subset = entry.get("permanent_subset") if isinstance(entry.get("permanent_subset"), dict) else {}
+    return {str(value).strip().lower() for value in (subset.get("document_types") or []) if str(value).strip()}
+
+
+def _needs_litigation_metadata(record_class, meta):
+    if record_class in {"litigation_other_matters", "litigation_repository"}:
+        return True
+    if meta and meta.get("record_class") in {"litigation_other_matters", "litigation_repository"}:
+        return True
+    return False
+
+
+def _source_is_permanent(source_class, source_type, classes):
+    entry = classes.get(source_class)
+    if not isinstance(entry, dict):
+        return True
+    if entry.get("disposition") == "permanent" or (isinstance(entry.get("hold"), str) and entry.get("hold") == "permanent"):
+        return True
+    if source_type and source_type in _permanent_types(entry):
+        return True
+    if source_class == "litigation_repository":
+        return True
+    return False
+
+
+def _check_litigation_rules(item, record_class, entry, classes, c, today):
+    meta = _lookup_metadata(c, item.get("path"), item.get("sha256"), required=False)
+    stored_class = str((meta or {}).get("record_class") or "").strip()
+    effective = stored_class or record_class
+    if stored_class and stored_class != record_class:
+        raise ValueError("Record class disagrees with stored record metadata.")
+    if not _needs_litigation_metadata(effective, meta):
+        return None
+    if meta is None:
+        raise ValueError("Stored retention metadata is missing; disposal is refused.")
+    for field in ("document_type", "keep_forever", "obsolete_status", "marked_date", "marked_by",
+                  "source_record_class", "source_trigger_date", "source_document_type"):
+        _disagree(item, meta, field)
+    if meta.get("legal_hold"):
+        raise ValueError(f"Record class {effective!r} is under legal hold.")
+    effective_entry = classes.get(effective) or entry
+    document_type = str(meta.get("document_type") or "").strip().lower()
+    if effective == "litigation_other_matters" or effective_entry.get("permanent_subset"):
+        if meta.get("keep_forever"):
+            raise ValueError("Kevin designated this file for permanent keeping.")
+        if not document_type:
+            raise ValueError("Litigation document type is missing; disposal is refused.")
+        if document_type in _permanent_types(effective_entry) or document_type in {"complaint", "answer", "pleading"}:
+            raise ValueError("Complaint, answer, pleading, or other permanent litigation file cannot be deleted.")
+        if document_type not in KNOWN_NON_PERMANENT_DOCUMENT_TYPES:
+            raise ValueError("Litigation document type is unknown; disposal is refused.")
+    if effective == "litigation_repository" or effective_entry.get("hold") == REPOSITORY_HOLD:
+        return _repository_retain_until(meta, effective_entry, classes, c, today)
+    return None
+
+
+def _valid_kevin_mark(meta, today):
+    status = str(meta.get("obsolete_status") or "").strip().lower()
+    marked_by = str(meta.get("marked_by") or "").strip()
+    marked_date = str(meta.get("marked_date") or "").strip()
+    if status not in MARK_VALUES or marked_by != "Kevin" or not marked_date:
+        return None
+    marked = _parse_date(marked_date, "marked_date")
+    if marked > today:
+        raise ValueError("Repository mark date is in the future; disposal is refused.")
+    return marked
+
+
+def _repository_retain_until(meta, entry, classes, c, today):
+    marked = _valid_kevin_mark(meta, today)
+    if marked is None:
+        raise ValueError("Litigation repository item is permanent until Kevin marks it obsolete or outdated.")
+    source_class = str(meta.get("source_record_class") or "").strip()
+    source_trigger = str(meta.get("source_trigger_date") or "").strip()
+    source_type = str(meta.get("source_document_type") or "").strip().lower()
+    if not source_class or not source_trigger:
+        raise ValueError("Litigation repository source is unknown; disposal is refused.")
+    if source_class == "litigation_repository":
+        raise ValueError("Litigation repository source cannot itself be litigation_repository.")
+    source_entry = classes.get(source_class)
+    if not isinstance(source_entry, dict):
+        raise ValueError("Litigation repository source class is unknown; disposal is refused.")
+    if source_entry.get("legal_hold") is True:
+        raise ValueError("Litigation repository source is under legal hold.")
+    if _noncomputable_hold(source_entry, source_class) and source_class != "litigation_other_matters":
+        raise ValueError("Litigation repository source item is permanent.")
+    source_meta = None
+    if meta.get("source_path") or meta.get("source_sha256"):
+        source_meta = _lookup_metadata(c, meta.get("source_path"), meta.get("source_sha256"), required=False)
+        if source_meta and source_meta.get("legal_hold"):
+            raise ValueError("Litigation repository source item is under legal hold.")
+        if source_meta and source_meta.get("keep_forever"):
+            raise ValueError("Litigation repository source item is permanent.")
+    if _source_is_permanent(source_class, source_type, classes):
+        raise ValueError("Litigation repository source item is permanent.")
+    if source_class == "litigation_other_matters":
+        if not source_type:
+            raise ValueError("Litigation repository source document type is unknown; disposal is refused.")
+        if source_type in _permanent_types(source_entry) or source_type not in KNOWN_NON_PERMANENT_DOCUMENT_TYPES:
+            raise ValueError("Litigation repository source item is permanent or unknown.")
+    source_end = _hold_end(_parse_date(source_trigger, "source_trigger_date"), source_entry)
+    if today <= source_end:
+        raise ValueError("Litigation repository source matter is still under retention.")
+    own_end = _add_years(marked, entry.get("hold_years") if isinstance(entry.get("hold_years"), int) else 4)
+    return max(own_end, source_end)
+
+
+def _append_mark_log(c, actor, action, path, sha256, detail):
+    c.execute(
+        "INSERT INTO retention_mark_log(at,actor,action,path,sha256,detail) VALUES(?,?,?,?,?,?)",
+        (now(), actor, action, path, sha256, detail),
+    )
+
+
+def designate_keep_forever(c, request):
+    _kevin_gate(request)
+    path = str(request.get("path") or "").strip()
+    digest = str(request.get("sha256") or "").strip()
+    meta = _lookup_metadata(c, path, digest, required=True)
+    c.execute(
+        "UPDATE retention_record_meta SET keep_forever=1 WHERE path=? AND sha256=?",
+        (meta["path"], meta["sha256"]),
+    )
+    _append_mark_log(c, "Kevin", "keep_forever", meta["path"], meta["sha256"], "Kevin designated keep_forever")
+    return {"keep_forever": True, "marked_by": "Kevin", "marked_date": _today()}
+
+
+def mark_obsolete(c, request):
+    _kevin_gate(request)
+    status = str(request.get("obsolete_status") or "").strip().lower()
+    if status not in MARK_VALUES:
+        raise ValueError("Obsolete mark must be 'obsolete' or 'outdated'.")
+    path = str(request.get("path") or "").strip()
+    digest = str(request.get("sha256") or "").strip()
+    meta = _lookup_metadata(c, path, digest, required=True)
+    marked_date = _today()
+    c.execute(
+        """UPDATE retention_record_meta
+           SET obsolete_status=?, marked_date=?, marked_by=?
+           WHERE path=? AND sha256=?""",
+        (status, marked_date, "Kevin", meta["path"], meta["sha256"]),
+    )
+    _append_mark_log(c, "Kevin", "mark", meta["path"], meta["sha256"], status)
+    return {"obsolete_status": status, "marked_by": "Kevin", "marked_date": marked_date}
+
+
+def unmark_obsolete(c, request):
+    _kevin_gate(request)
+    path = str(request.get("path") or "").strip()
+    digest = str(request.get("sha256") or "").strip()
+    meta = _lookup_metadata(c, path, digest, required=True)
+    c.execute(
+        """UPDATE retention_record_meta
+           SET obsolete_status=NULL, marked_date=NULL, marked_by=NULL
+           WHERE path=? AND sha256=?""",
+        (meta["path"], meta["sha256"]),
+    )
+    _append_mark_log(c, "Kevin", "unmark", meta["path"], meta["sha256"], "returned to permanent")
+    return {"obsolete_status": None, "marked_by": "Kevin"}
+
+
+def removal_queue(c, register=None):
+    register = register or _retention_register()
+    today = date.fromisoformat(_today())
+    queued = []
+    rows = c.execute("SELECT * FROM retention_record_meta WHERE record_class=?", ("litigation_repository",)).fetchall()
+    for row in rows:
+        meta = _row_dict(row)
+        try:
+            retain_until = _repository_retain_until(
+                meta, register["classes"]["litigation_repository"], register["classes"], c, today
+            )
+        except ValueError:
+            continue
+        if today > retain_until:
+            queued.append({
+                "path": meta["path"],
+                "sha256": meta["sha256"],
+                "retain_until": retain_until.isoformat(),
+                "queued": True,
+                "auto_delete": False,
+            })
+    return queued
+
+
+def _noncomputable_hold(entry, record_class=None):
     hold = entry.get("hold")
+    if record_class == "litigation_repository" and hold == REPOSITORY_HOLD:
+        return False
     if isinstance(hold, str) and hold.strip():
         return True
     years = entry.get("hold_years", "missing")
@@ -347,7 +680,7 @@ def _scratch_overlap(path, record_class, classes):
             )
 
 
-def _check_retention(manifest_files, register):
+def _check_retention(manifest_files, register, c=None):
     classes = register["classes"]
     today = date.fromisoformat(_today())
     tiers = []
@@ -364,14 +697,15 @@ def _check_retention(manifest_files, register):
             raise ValueError(f"Record class {record_class!r} is missing from the retention register.")
         if entry.get("legal_hold") is True or item.get("legal_hold") is True:
             raise ValueError(f"Record class {record_class!r} is under legal hold.")
+        repository_until = _check_litigation_rules(item, record_class, entry, classes, c, today)
         if entry.get("disposable") is False:
             raise ValueError(f"Record class {record_class!r} is not disposable under the retention register.")
         if entry.get("permanent_for") and item.get("filed_return") is True:
             raise ValueError(f"Record class {record_class!r} is permanent for this filed return.")
-        if _noncomputable_hold(entry):
+        if _noncomputable_hold(entry, record_class):
             raise ValueError(f"Record class {record_class!r} has a permanent or non-computable hold.")
         _scratch_overlap(item.get("path"), record_class, classes)
-        retain_until = _item_retain_until(item, entry, classes)
+        retain_until = repository_until or _item_retain_until(item, entry, classes)
         if today <= retain_until:
             raise ValueError(
                 f"Record class {record_class!r} is under retention until {retain_until.isoformat()}."
@@ -416,14 +750,10 @@ def retire(root, c, request):
     """Authorize, audit, then unlink. A refused request leaves the files in place."""
     digest, files = manifest_digest(request.get("files"))
     register = _retention_register()
-    tiers = _check_retention(request.get("files") or [], register)
+    tiers = _check_retention(request.get("files") or [], register, c)
     tier = _register_tier(tiers)
     evidence = request.get("evidence") or {}
-    try:
-        import pwd
-        user = pwd.getpwuid(os.getuid()).pw_name
-    except (ImportError, AttributeError, KeyError):
-        user = getpass.getuser()
+    user = _current_user()
     if backup_verified(files, evidence):
         _require_approvals(request, tier)
         record_hash = _append_audit(c, user, "verified-backup", digest, "file-by-file backup and offsite readback passed")

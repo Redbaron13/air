@@ -87,6 +87,34 @@
         "permanent_for": { "type": "string" },
         "minimum_also": { "type": "string" },
         "decision": { "$ref": "#/$defs/decision" },
+        "decision_history": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/decision" }
+        },
+        "permanent_subset": {
+          "type": "object",
+          "properties": {
+            "document_types": { "type": "array", "items": { "type": "string" } },
+            "kevin_designated_files": { "type": "boolean" },
+            "list_open": { "type": "boolean" },
+            "refuse_if_document_type_unknown": { "type": "boolean" },
+            "disposition": { "type": "string" },
+            "note": { "type": "string" }
+          }
+        },
+        "location_note": { "type": "string" },
+        "obsolete_mark": {
+          "type": "object",
+          "properties": {
+            "values": { "type": "array", "items": { "type": "string" } },
+            "marked_by_allowed": { "type": "array", "items": { "type": "string" } },
+            "unmarked_by_allowed": { "type": "array", "items": { "type": "string" } },
+            "record_fields": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "after_hold": { "type": "string" },
+        "auto_delete": { "type": "boolean" },
+        "inherit_source_retention": { "type": "boolean" },
         "conditional": {
           "type": "object",
           "properties": {

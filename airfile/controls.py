@@ -64,6 +64,18 @@ def act(root,p):
         if action=='retire':
             import deletion
             return deletion.retire(root,c,p)
+        if action=='retention-keep-forever':
+            import deletion
+            return deletion.designate_keep_forever(c,p)
+        if action=='retention-mark-obsolete':
+            import deletion
+            return deletion.mark_obsolete(c,p)
+        if action=='retention-unmark-obsolete':
+            import deletion
+            return deletion.unmark_obsolete(c,p)
+        if action=='retention-removal-queue':
+            import deletion
+            return {'queue': deletion.removal_queue(c), 'auto_delete': False}
         if action=='retry-job':
             if not c.execute("UPDATE jobs SET status='queued',error=NULL WHERE id=? AND status='failed'",(p['id'],)).rowcount:raise ValueError('Job is not failed.')
             return {}

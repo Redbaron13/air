@@ -1,5 +1,5 @@
 {
-  "version": "1.0-draft.6",
+  "version": "1.0-draft.7",
   "status": "DRAFT. Reviewed by Lenny (legal) Dec 30, 2026; pending Kevin sign-off. Not approved. Not in force. Nothing here authorizes disposal.",
   "retention_owner": "roK",
   "permanent_destruction_approvers": [
@@ -25,7 +25,8 @@
     "1.0-draft.3 keeps the Myra and Rex edits from 1.0-draft.2.",
     "Litigation and insurance claims: 7 years total after the trigger, encoded as hold_years. This replaces the earlier 1-year buffer; do not add a buffer. The trigger date already includes the end of all appeals.",
     "Subset rules: records listed under permanent_for are permanent. A COI tied to an incident, claim or suit also follows bam_insurance_claims.",
-    "The litigation class key is litigation_beacham_v_baron. The spelling \"Beecham\" survives only in existing folder names."
+    "The litigation class key is litigation_beacham_v_baron. The spelling \"Beecham\" survives only in existing folder names.",
+    "1.0-draft.7 has 41 classes. litigation_other_matters has a permanent_subset; litigation_repository is permanent unless Kevin marks an item obsolete or outdated, then 4 years from the marked date."
   ],
   "classes": {
     "bam_client_quotes": {
@@ -413,9 +414,68 @@
       "hold_years": 7,
       "note": "Per Lenny: hold on a written threat of a claim too.",
       "decision": {
-        "source": "Kevin's direct message to Rose, Dec 30, 2026, 5:06 AM ET",
-        "quote": "appeals end +7 years unless otherwise specified. Yearly backups keep 10 years",
-        "note": "7 years total after the trigger (all appeals ended). Replaces the earlier 1-year buffer; no additional buffer is added."
+        "source": "Kevin's direct message to Rose, Dec 30, 2026, 5:11 AM ET",
+        "quote": "Other litigation matters are kept 7 years after closure. certain files should be kept forever including complaint answer pleadings,-also i keep some litigation records as part of a litigation repository of documents for future use. Those should be preserved forever or until I mark the obsolete or outdated and then they should remain for 4 years and then be added to be removed.",
+        "note": "7 years after closure. Closure is final resolution with all appeals ended, consistent with the 5:06 AM ET decision."
+      },
+      "decision_history": [
+        {
+          "source": "Kevin's direct message to Rose, Dec 30, 2026, 5:06 AM ET",
+          "quote": "appeals end +7 years unless otherwise specified. Yearly backups keep 10 years",
+          "note": "7 years total after the trigger (all appeals ended). Replaces the earlier 1-year buffer; no additional buffer is added."
+        }
+      ],
+      "permanent_subset": {
+        "document_types": [
+          "complaint",
+          "answer",
+          "pleading"
+        ],
+        "kevin_designated_files": true,
+        "list_open": true,
+        "refuse_if_document_type_unknown": true,
+        "disposition": "permanent",
+        "note": "Complaints, answers and other pleadings, plus any other file Kevin designates, are kept forever. The list is open; Kevin may add more types."
+      }
+    },
+    "litigation_repository": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Litigation records Kevin keeps as a repository of documents for future use",
+      "share": "K_Personal/",
+      "paths": [
+        "K_Personal/"
+      ],
+      "location_note": "Subfolder under K_Personal/ not yet chosen. No new share or folder.",
+      "trigger_event": "kevin_marked_obsolete_or_outdated",
+      "hold": "permanent_unless_kevin_marks_obsolete_or_outdated",
+      "hold_years": 4,
+      "disposition": "destroy",
+      "approval_tier": "permanent",
+      "obsolete_mark": {
+        "values": [
+          "obsolete",
+          "outdated"
+        ],
+        "marked_by_allowed": [
+          "Kevin"
+        ],
+        "unmarked_by_allowed": [
+          "Kevin"
+        ],
+        "record_fields": [
+          "obsolete_status",
+          "marked_date",
+          "marked_by"
+        ]
+      },
+      "after_hold": "add_to_removal_queue",
+      "auto_delete": false,
+      "inherit_source_retention": true,
+      "note": "Kept permanently unless Kevin marks the item obsolete or outdated; then 4 years from the date marked, after which the item is added to the removal queue. Unmarking returns it to permanent. Legal hold and the longest applicable period still apply: a repository copy cannot be removed while its source matter's period or hold is running, or if the source item is in a permanent subset.",
+      "decision": {
+        "source": "Kevin's direct message to Rose, Dec 30, 2026, 5:11 AM ET",
+        "quote": "Other litigation matters are kept 7 years after closure. certain files should be kept forever including complaint answer pleadings,-also i keep some litigation records as part of a litigation repository of documents for future use. Those should be preserved forever or until I mark the obsolete or outdated and then they should remain for 4 years and then be added to be removed."
       }
     },
     "estate_records": {
