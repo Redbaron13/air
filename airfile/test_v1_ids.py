@@ -182,21 +182,31 @@ class TestV1Identifiers(unittest.TestCase):
                 self.assertFalse(str(row["id_value"]).startswith("PP-DOC-"))
 
     def test_neon_sync_url_fallback_keeps_registry_separate(self) -> None:
-        url = resolve_sync_url(neon=True, environ={"DATABASE_URL_BAM_PIPELINE": "postgresql://example/bam_pipeline"})
-        self.assertEqual(url, "postgresql://example/bam_pipeline")
-        url_dev = resolve_sync_url(neon=True, environ={"DATABASE_URL_BAM_PIPELINE_DEV": "postgresql://example/bam_pipeline_dev"})
-        self.assertEqual(url_dev, "postgresql://example/bam_pipeline_dev")
-        # DATABASE_URL_BAM_REGISTRY is for the separate 48-table ID DB — must NOT leak into 26-table media sync!
-        self.assertIsNone(resolve_sync_url(neon=True, environ={"DATABASE_URL_BAM_REGISTRY": "postgresql://example/bam-registry"}))
-        # Explicit target_env prevents dev/prod cross-fallback
         both = {
             "DATABASE_URL_BAM_PIPELINE": "postgresql://example/prod",
             "DATABASE_URL_BAM_PIPELINE_DEV": "postgresql://example/dev",
         }
+        with self.assertRaisesRegex(ValueError, "AIR_DB_ENV"):
+            resolve_sync_url(neon=True, environ={"DATABASE_URL_BAM_PIPELINE": "postgresql://example/bam_pipeline"})
+        with self.assertRaisesRegex(ValueError, "AIR_DB_ENV"):
+            resolve_sync_url(neon=True, environ={"DATABASE_URL_BAM_PIPELINE_DEV": "postgresql://example/bam_pipeline_dev"})
+        with self.assertRaisesRegex(ValueError, "AIR_DB_ENV"):
+            resolve_sync_url(neon=True, environ=both)
+        # DATABASE_URL_BAM_REGISTRY is for the separate 48-table ID DB — must NOT leak into 26-table media sync!
+        self.assertIsNone(resolve_sync_url(neon=True, target_env="prod", environ={"DATABASE_URL_BAM_REGISTRY": "postgresql://example/bam-registry"}))
+        # Explicit target_env prevents dev/prod cross-fallback
         self.assertEqual(resolve_sync_url(neon=True, target_env="prod", environ=both), "postgresql://example/prod")
         self.assertEqual(resolve_sync_url(neon=True, target_env="dev", environ=both), "postgresql://example/dev")
         self.assertIsNone(resolve_sync_url(neon=True, target_env="prod", environ={"DATABASE_URL_BAM_PIPELINE_DEV": "postgresql://example/dev"}))
         self.assertIsNone(resolve_sync_url(neon=True, target_env="dev", environ={"DATABASE_URL_BAM_PIPELINE": "postgresql://example/prod"}))
+        self.assertEqual(
+            resolve_sync_url(neon=True, environ={**both, "AIR_DB_ENV": "prod"}),
+            "postgresql://example/prod",
+        )
+        self.assertEqual(
+            resolve_sync_url(neon=True, environ={**both, "AIR_DB_ENV": "dev"}),
+            "postgresql://example/dev",
+        )
 
     def test_opra_calendar_nj_holidays_and_fallback(self) -> None:
         import datetime as _dt
@@ -285,6 +295,20 @@ class TestV1Identifiers(unittest.TestCase):
             resolve_sync_url(neon=True, environ={"AIR_DB_ENV": "development", "DATABASE_URL_BAM_PIPELINE": "postgresql://example/prod"})
         with self.assertRaises(ValueError):
             select_database({"AIR_DATABASE_PROVIDER": "neon", "AIR_DB_ENV": "staging", "NEON_DATABASE_URL": "postgresql://example/prod"})
+        with self.assertRaisesRegex(ValueError, "AIR_DB_ENV"):
+            select_database({
+                "AIR_DATABASE_PROVIDER": "neon",
+                "DATABASE_URL_BAM_PIPELINE": "postgresql://example/prod",
+                "DATABASE_URL_BAM_PIPELINE_DEV": "postgresql://example/dev",
+            })
+        prod_sel = select_database({
+            "AIR_DATABASE_PROVIDER": "neon",
+            "AIR_DB_ENV": "prod",
+            "DATABASE_URL_BAM_PIPELINE": "postgresql://example/prod",
+            "DATABASE_URL_BAM_PIPELINE_DEV": "postgresql://example/dev",
+        })
+        self.assertEqual(prod_sel.url, "postgresql://example/prod")
+        self.assertNotEqual(prod_sel.env_var, "DATABASE_URL_BAM_PIPELINE_DEV")
         dev_sel = select_database({
             "AIR_DATABASE_PROVIDER": "neon",
             "AIR_DB_ENV": "dev",
@@ -302,6 +326,8 @@ class TestV1Identifiers(unittest.TestCase):
 
     def test_ollama_local_vs_hosted_cloud_gate(self) -> None:
         from pipeline.air import backends
+        import inspect
+        self.assertEqual(inspect.getsource(backends).count("def is_local_ollama_url"), 1)
         self.assertTrue(backends.is_local_ollama_url("http://127.0.0.1:11434"))
         self.assertTrue(backends.is_local_ollama_url("http://192.168.1.50:11434"))
         self.assertTrue(backends.is_local_ollama_url("http://100.80.1.2:11434"))

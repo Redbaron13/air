@@ -64,7 +64,7 @@ python3 -m pipeline.air --library library <command>
 | `prep init` | folders and `tempID.db` | local disk |
 | `prep scan` | temp ids, duplicates, keyframes, originals | local disk, `ffmpeg` for video frames |
 | `sync` | Postgres when `DATABASE_URL` is set | nothing when the URL is unset |
-| `sync --neon` | Neon when `DATABASE_URL_BAM_PIPELINE` / `_DEV` / `NEON_DATABASE_URL` is set (respects `AIR_DB_ENV=prod\|dev`; never uses `DATABASE_URL_BAM_REGISTRY`) | nothing when unset |
+| `sync --neon --env prod\|dev` | Neon when the matching pipeline URL is set. Requires explicit `prod` or `dev` (`--env` or `AIR_DB_ENV`); never falls back to `_DEV` when unset; never uses `DATABASE_URL_BAM_REGISTRY` | error when env is unset |
 | `ai exif` | pitch, GPS, locked shot tags | `exiftool` for values; otherwise records an empty read |
 | `ai describe` | one description per still, keyframe, or 3D file | vision backend below |
 | `ai reason` | catalog tags and unsaved proposals | vision backend below |
@@ -121,7 +121,7 @@ Describe, reason, and validate each receive that one still, keyframe, or model v
 docker compose -f docker-compose.yml up -d
 ```
 
-`prep` still runs on the local library with no Docker and no network. `sync` is a no-op until `DATABASE_URL` is set. `sync --neon` is a no-op until `NEON_DATABASE_URL` is set. `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` in `.env.example` are the local defaults. The password there is a placeholder.
+`prep` still runs on the local library with no Docker and no network. `sync` is a no-op until `DATABASE_URL` is set. `sync --neon` requires `--env prod|dev` or `AIR_DB_ENV=prod|dev`; unset fails closed and never falls back to `DATABASE_URL_BAM_PIPELINE_DEV`. `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` in `.env.example` are the local defaults. The password there is a placeholder.
 
 ## What these tests run
 

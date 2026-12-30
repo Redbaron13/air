@@ -11,7 +11,7 @@ Production cutover is unchanged: leave `AIRFILE_MODE` unset or set it to `pilot`
 | `sqlite` (default when `DATABASE_URL` is empty) | `AIR_SQLITE_PATH` optional | Local SQLite journal. `pipeline/air/journal.py` remains the offline system of record. |
 | `postgres` | `DATABASE_URL` | Any Postgres, including the Compose service in `docker-compose.yml`. |
 | `supabase` | `SUPABASE_DB_URL` | Supabase Postgres pooler or direct connection. |
-| `neon` | `DATABASE_URL_BAM_PIPELINE` / `DATABASE_URL_BAM_PIPELINE_DEV` / `NEON_DATABASE_URL` (opt. `AIR_DB_ENV=prod\|dev`) | Neon 26-table media-analysis DB. **Never** falls back to `DATABASE_URL_BAM_REGISTRY` (48-table ID authority DB). |
+| `neon` | `DATABASE_URL_BAM_PIPELINE` / `NEON_DATABASE_URL` when `AIR_DB_ENV=prod`; `DATABASE_URL_BAM_PIPELINE_DEV` only when `AIR_DB_ENV=dev` | Neon 26-table media-analysis DB. Unset `AIR_DB_ENV` fails closed. **Never** falls back to `DATABASE_URL_BAM_REGISTRY` (48-table ID authority DB). |
 | `cloudsql` | `CLOUDSQL_DATABASE_URL` | Google Cloud SQL for PostgreSQL, including a `/cloudsql/PROJECT:REGION:INSTANCE` host. |
 
 Examples, with placeholders only:

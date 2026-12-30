@@ -46,6 +46,7 @@ def main(argv: list[str] | None = None) -> int:
 
     sync_parser = sub.add_parser("sync")
     sync_parser.add_argument("--neon", action="store_true")
+    sync_parser.add_argument("--env", choices=("prod", "dev"), help="Required Neon target: prod or dev. Dev is used only when selected.")
 
     ai_parser = sub.add_parser("ai")
     ai_sub = ai_parser.add_subparsers(dest="ai_command", required=True)
@@ -117,7 +118,7 @@ def _dispatch(root: Path, args) -> dict:
     if args.command == "prep" and args.prep_command == "scan":
         return prep.scan(root)
     if args.command == "sync":
-        return sync.sync_library(root, neon=args.neon)
+        return sync.sync_library(root, neon=args.neon, target_env=args.env)
     if args.command == "ai" and args.ai_command == "exif":
         return ai.exif(root)
     if args.command == "ai" and args.ai_command == "describe":

@@ -537,7 +537,12 @@ class ManifestAndSyncTests(unittest.TestCase):
         self.assertIn("keyframe", {row["relation"] for row in snapshot["asset_relations"]})
         os.environ.pop("DATABASE_URL", None)
         os.environ.pop("NEON_DATABASE_URL", None)
-        result = sync.sync_library(root, neon=True)
+        os.environ.pop("DATABASE_URL_BAM_PIPELINE", None)
+        os.environ.pop("DATABASE_URL_BAM_PIPELINE_DEV", None)
+        os.environ.pop("AIR_DB_ENV", None)
+        with self.assertRaisesRegex(ValueError, "AIR_DB_ENV"):
+            sync.sync_library(root, neon=True)
+        result = sync.sync_library(root, neon=True, target_env="prod")
         self.assertEqual(result["status"], "skipped")
 
     def test_review_defines_a_tag_and_overrides_a_locked_one(self):
