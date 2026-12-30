@@ -26,6 +26,7 @@ STATE_NJ = {"agency": "New Jersey Department of Example", "level": "state"}
 COUNTY_CAMDEN = {"agency": "Camden County Clerk", "level": "county"}
 MUNI_CHERRY = {"agency": "Cherry Hill Township", "level": "municipal"}
 NO_LEVEL = {"agency": "New Jersey Department of Example"}
+AGENCY_LEVEL = {"agency": "Camden County Clerk", "level": "agency"}
 SOURCE = "https://www.nj.gov/example-closure-notice"
 
 
@@ -219,20 +220,56 @@ class TestOpraClosureDays(unittest.TestCase):
         self.assertEqual(res["deadline_suspended_citation"], "N.J.S.A. 47:1A-5(i)(2)")
         self.assertEqual(res["deadline_suspended_reasons"], ["Declared statewide emergency"])
 
-    def test_emergency_out_of_scope_or_window_does_not_suspend(self) -> None:
+    def test_state_emergency_flags_every_agency_level(self) -> None:
         start = _dt.date(2026, 12, 18)
-        county = self._due(
+        emergency = [_entry(kind="emergency", scope="state", reason="State emergency")]
+        for request in (STATE_NJ, COUNTY_CAMDEN, MUNI_CHERRY, AGENCY_LEVEL, NO_LEVEL):
+            res = self._due(start, emergency, request)
+            self.assertTrue(res["deadline_suspended"], request)
+            self.assertEqual(res["deadline_suspended_citation"], "N.J.S.A. 47:1A-5(i)(2)")
+            self.assertEqual(res["deadline_suspended_reasons"], ["State emergency"])
+            self.assertEqual(res["closures_skipped"], [])
+            self.assertFalse(res["closure_scope_ambiguous"], request)
+
+    def test_state_emergency_flags_municipal_request(self) -> None:
+        start = _dt.date(2026, 12, 18)
+        baseline = self._due(start, [], MUNI_CHERRY)
+        res = self._due(
             start,
             [_entry(kind="emergency", scope="state", reason="State emergency")],
-            COUNTY_CAMDEN,
+            MUNI_CHERRY,
         )
-        self.assertFalse(county["deadline_suspended"])
+        self.assertEqual(res["deadline_on"], baseline["deadline_on"])
+        self.assertEqual(res["closures_skipped"], [])
+        self.assertTrue(res["deadline_suspended"])
+        self.assertEqual(res["deadline_suspended_reasons"], ["State emergency"])
+
+    def test_state_closure_still_does_not_apply_to_municipal(self) -> None:
+        start = _dt.date(2026, 12, 18)
+        baseline = self._due(start, [], MUNI_CHERRY)
+        res = self._due(start, [_entry(scope="state")], MUNI_CHERRY)
+        self.assertEqual(res["deadline_on"], baseline["deadline_on"])
+        self.assertEqual(res["closures_skipped"], [])
+        self.assertFalse(res["deadline_suspended"])
+        self.assertFalse(res["dual_due_dates"])
+
+    def test_emergency_out_of_window_does_not_suspend(self) -> None:
+        start = _dt.date(2026, 12, 18)
         later = self._due(
             start,
             [_entry(kind="emergency", start_date="2027-02-01", end_date="2027-02-01", reason="Later emergency")],
             STATE_NJ,
         )
         self.assertFalse(later["deadline_suspended"])
+
+    def test_county_emergency_does_not_flag_municipal_request(self) -> None:
+        start = _dt.date(2026, 12, 18)
+        res = self._due(
+            start,
+            [_entry(kind="emergency", scope="county", reason="County emergency")],
+            MUNI_CHERRY,
+        )
+        self.assertFalse(res["deadline_suspended"])
 
     def test_unsourced_emergency_does_not_suspend(self) -> None:
         start = _dt.date(2026, 12, 18)

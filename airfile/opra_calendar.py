@@ -232,7 +232,14 @@ def _entry_covers(entry: dict[str, Any], day: _dt.date) -> bool:
 
 
 def _scope_status(entry: dict[str, Any], request: Any) -> str:
-    """Return 'in', 'out', or 'ambiguous' for whether the entry applies to the request."""
+    """Return 'in', 'out', or 'ambiguous' for whether the entry applies to the request.
+
+    Closures keep strict level matching. A sourced ``kind: emergency`` entry with
+    ``scope: state`` applies at every agency level, including a missing level,
+    because an emergency never skips days and only flags for human review.
+    """
+    if entry["kind"] == "emergency" and entry["scope"] == "state":
+        return "in"
     level = _request_level(request)
     agency = _request_agency(request)
     if entry["scope"] == "agency":
@@ -303,8 +310,8 @@ def add_opra_business_days(
 
     Auto-skips a sourced, full-day, in-scope closure with ``remote_work`` false.
     Remote-work or partial-day closures return both possible due dates. Emergencies
-    never skip days; a sourced in-scope emergency that overlaps the window sets
-    ``deadline_suspended``.
+    never skip days; a sourced emergency that overlaps the window sets
+    ``deadline_suspended``. A ``scope: state`` emergency flags every agency level.
     """
     if business_days < 0:
         raise ValueError("business_days must be >= 0")
