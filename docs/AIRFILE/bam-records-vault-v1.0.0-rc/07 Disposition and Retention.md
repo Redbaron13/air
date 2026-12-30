@@ -12,7 +12,7 @@ Back to [[00 Start Here]]
 
 ## The rule
 
-**Nothing is disposed of until a retention register exists and the retention approval gate passes.** Decision 21 [K, Dec 21, 9:29 AM ET]: **roK is the retention owner**, and all **8 approvers** (Lenny, Fin, Vera, Bob, Rex IT, Myra, Hector, and Rose) must approve before **permanent archival destruction** (`bamadmin` break-glass is reserved for Kevin). Rose drafts the retention register (follow-up item 15 [K]). No retention register existed as of Dec 21 [V for the files read].
+**Nothing is disposed of until a retention register is in force and the retention approval gate passes.** Decision 21 [K, Dec 21, 9:29 AM ET]: **roK is the retention owner**, and all **8 approvers** (Lenny, Fin, Vera, Bob, Rex IT, Myra, Hector, and Rose) must approve before **permanent archival destruction** (`bamadmin` break-glass is reserved for Kevin). The repo master copy is `config/retention-register.json` (draft `1.0-draft.5`). Every class is `disposable: false`, so `deletion.py` refuses every deletion until an approved register changes that. `deletion.py` loads the register from that fixed path, checks the pinned SHA-256, computes `retain_until` per item from `trigger_date` plus the class hold, and ignores any register or `retain_until` sent on the request.
 
 ## Disposition by file type
 

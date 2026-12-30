@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Redbaron13/air/config/retention-register.schema.json",
+  "title": "AIR retention register",
+  "type": "object",
+  "required": [
+    "version",
+    "status",
+    "retention_owner",
+    "permanent_destruction_approvers",
+    "classes"
+  ],
+  "properties": {
+    "version": { "type": "string", "minLength": 1 },
+    "status": { "type": "string", "minLength": 1 },
+    "retention_owner": { "type": "string", "minLength": 1 },
+    "permanent_destruction_approvers": {
+      "type": "array",
+      "minItems": 8,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "notes": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "classes": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": { "$ref": "#/$defs/recordClass" }
+    },
+    "legal_review": { "type": "string" },
+    "buffer_years": { "type": ["integer", "null"] },
+    "buffer": {
+      "type": "object",
+      "properties": {
+        "years": { "type": ["integer", "null"] },
+        "decision": { "type": "string" }
+      }
+    }
+  },
+  "$defs": {
+    "recordClass": {
+      "type": "object",
+      "required": ["legal_hold", "disposable", "approval_tier"],
+      "properties": {
+        "legal_hold": { "type": "boolean" },
+        "disposable": { "type": "boolean" },
+        "description": { "type": "string" },
+        "share": { "type": "string" },
+        "paths": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "trigger_event": { "type": "string" },
+        "hold": { "type": ["string", "null"] },
+        "hold_years": { "type": ["integer", "null"] },
+        "hold_days": { "type": ["integer", "null"] },
+        "hold_days_max": { "type": ["integer", "null"] },
+        "buffer_years": { "type": ["integer", "null"] },
+        "disposition": { "type": "string" },
+        "approval_tier": { "type": "string", "enum": ["permanent", "scratch"] },
+        "permanent_for": { "type": "string" },
+        "minimum_also": { "type": "string" },
+        "conditional": {
+          "type": "object",
+          "properties": {
+            "if": { "type": "string" },
+            "follow_class": { "type": "string" },
+            "note": { "type": "string" }
+          }
+        }
+      }
+    }
+  }
+}

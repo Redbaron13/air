@@ -1,0 +1,617 @@
+{
+  "version": "1.0-draft.5",
+  "status": "DRAFT. Reviewed by Lenny (legal) Dec 30, 2026; pending Kevin sign-off. Not approved. Not in force. Nothing here authorizes disposal.",
+  "retention_owner": "roK",
+  "permanent_destruction_approvers": [
+    "Lenny",
+    "Fin",
+    "Vera",
+    "Bob",
+    "Rex IT",
+    "Myra",
+    "Hector",
+    "Rose"
+  ],
+  "notes": [
+    "DRAFT. Lenny reviewed Dec 30, 2026. Every period and trigger still needs Kevin's sign-off.",
+    "deletion.py must compute retain_until per item as item.trigger_date plus the class hold period (hold_years or hold_days), not read one retain_until per class. retain_until is intentionally left out of this file.",
+    "deletion.py must load the register from one fixed path and check its SHA-256 against a pinned value, rather than taking retention_register from the request. Proposed path (proposal only): A_Archives/_admin/retention/retention-register.json with retention-register.json.sha256 beside it.",
+    "Every class has disposable=false on purpose. The current _check_retention (PR #23, e084d23) ignores hold periods, so a class with disposable=true and no retain_until would pass with no time check. With disposable=false everywhere, the current code refuses every deletion. The intended end state is in disposition and approval_tier.",
+    "Classes with hold set to a string (permanent, kevin_choice, follows_*, rotation_not_set_rex_to_confirm), or with disposition permanent and hold_years null, have no computable end date. They must never become eligible by date.",
+    "Legal hold overrides everything. Item-level legal_hold on a manifest item must also block, even when the class default is false.",
+    "approval_tier must be read from the register, not from the request kind. Scratch tier still requires the backup gate and is never automatic.",
+    "Tax triggers: use the later of the filing date and the return due date.",
+    "Never auto-delete. Eligibility only allows a disposal review.",
+    "1.0-draft.3 keeps the Myra and Rex edits from 1.0-draft.2.",
+    "Buffer for litigation and insurance claims is 1 year, encoded as hold_years. The trigger date already includes the end of all appeals.",
+    "Subset rules: records listed under permanent_for are permanent. A COI tied to an incident, claim or suit also follows bam_insurance_claims.",
+    "The litigation class key is litigation_beacham_v_baron. The spelling \"Beecham\" survives only in existing folder names."
+  ],
+  "classes": {
+    "bam_client_quotes": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Quotes, proposals, estimates",
+      "share": "B_BAM/",
+      "paths": [
+        "B_BAM/",
+        "paperless:bam/"
+      ],
+      "trigger_event": "job_closed_or_quote_declined",
+      "hold_years": 7,
+      "disposition": "transfer_to_A_Archives",
+      "approval_tier": "permanent"
+    },
+    "bam_client_agreements": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Signed client agreements, SOWs, retainers, releases",
+      "share": "B_BAM/",
+      "paths": [
+        "B_BAM/",
+        "paperless:bam/"
+      ],
+      "trigger_event": "later_of_job_closed_and_agreement_end",
+      "hold_years": 7,
+      "disposition": "transfer_to_A_Archives",
+      "approval_tier": "permanent"
+    },
+    "bam_client_invoices": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Invoices, deposits, payment records",
+      "share": "B_BAM/",
+      "paths": [
+        "B_BAM/",
+        "paperless:bam/"
+      ],
+      "trigger_event": "business_return_for_tax_year_filed",
+      "hold_years": 7,
+      "disposition": "transfer_to_A_Archives",
+      "approval_tier": "permanent"
+    },
+    "bam_client_cois": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Certificates of insurance for clients, sites, subcontractors",
+      "share": "B_BAM/",
+      "paths": [
+        "B_BAM/",
+        "paperless:bam/"
+      ],
+      "trigger_event": "job_closed",
+      "hold_years": 7,
+      "disposition": "transfer_to_A_Archives",
+      "approval_tier": "permanent",
+      "conditional": {
+        "if": "tied to an incident, claim or suit",
+        "follow_class": "bam_insurance_claims",
+        "note": "Keep for the longer of the two periods. Any legal hold applies."
+      },
+      "review": "Lenny recommended Dec 30; pending Kevin sign-off"
+    },
+    "bam_client_delivery_receipts": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Delivery records and client acceptance",
+      "share": "B_BAM/",
+      "paths": [
+        "B_BAM/",
+        "M_Medialibrary/current/<job_id>/deliveries/"
+      ],
+      "trigger_event": "job_delivered",
+      "hold_years": 7,
+      "disposition": "transfer_to_A_Archives",
+      "approval_tier": "permanent"
+    },
+    "bam_raw_original_media": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "All BAM originals as captured: client jobs and Kevin's own flights (site surveys, portfolio work)",
+      "share": "G_OriginalMedia/",
+      "trigger_event": "none",
+      "hold": "permanent",
+      "disposition": "permanent",
+      "approval_tier": "permanent"
+    },
+    "bam_deliverable_renditions": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Finished masters (WEBID) and delivered renditions",
+      "share": "L_Library/Managed/<job_id>/masters/; M_Medialibrary/current/<job_id>/; M_Medialibrary/archive/<job_id>/; A_Archives/packages/bam/",
+      "paths": [
+        "M_Medialibrary/current/<job_id>/",
+        "M_Medialibrary/archive/<job_id>/",
+        "A_Archives/packages/bam/"
+      ],
+      "trigger_event": "job_complete_and_delivered_or_hosting_ended",
+      "hold_years": null,
+      "disposition": "permanent",
+      "approval_tier": "permanent",
+      "kevin_choice": true,
+      "review": "Lenny recommended Dec 30; pending Kevin sign-off",
+      "decision": "Kevin decided Dec 30, 2026, 12:35 AM ET (relayed by Lenny Legal). Permanent; stored long-term in A_Archives and cold storage, not M_Medialibrary/current (Myra)."
+    },
+    "bam_rebuildable_derivatives": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Rebuildable thumbnails, proofs, web renditions",
+      "share": "M_Medialibrary/",
+      "trigger_event": "job_complete_and_delivered",
+      "hold_years": 7,
+      "disposition": "transfer_to_A_Archives",
+      "approval_tier": "permanent"
+    },
+    "bam_client_download_links": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Temporary client download links and hosted copies (30-day link)",
+      "share": "T_Transfer/client-links/<job_id>/",
+      "paths": [
+        "M_Medialibrary/current/<job_id>/deliveries/"
+      ],
+      "trigger_event": "link_expired",
+      "hold_days": 0,
+      "disposition": "destroy",
+      "approval_tier": "scratch",
+      "note": "Delivered files themselves stay under bam_deliverable_renditions; delivery receipt kept. Hosted link copies must never sit inside a bam_deliverable_renditions path (Myra, Dec 30)."
+    },
+    "bam_tax_returns_federal": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Filed federal business returns and amendments",
+      "share": "B_BAM/",
+      "paths": [
+        "B_BAM/",
+        "paperless:tax/<tax_year>/"
+      ],
+      "trigger_event": "return_filed",
+      "hold_years": 7,
+      "hold_recommended": "permanent",
+      "disposition": "permanent",
+      "approval_tier": "permanent"
+    },
+    "bam_bookkeeping": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Ledgers, statements, receipts, expense support",
+      "share": "B_BAM/",
+      "paths": [
+        "B_BAM/",
+        "paperless:tax/<tax_year>/"
+      ],
+      "trigger_event": "return_for_tax_year_filed",
+      "hold_years": 7,
+      "disposition": "destroy",
+      "approval_tier": "permanent"
+    },
+    "bam_employment_tax": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Employment tax records, only if BAM has payroll",
+      "share": "B_BAM/",
+      "paths": [
+        "B_BAM/",
+        "paperless:tax/<tax_year>/"
+      ],
+      "trigger_event": "later_of_tax_due_or_paid",
+      "hold_years": 4,
+      "minimum_also": "bam_bookkeeping",
+      "disposition": "destroy",
+      "approval_tier": "permanent"
+    },
+    "bam_tax_nj_business": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "NJ business tax filings and support",
+      "share": "B_BAM/",
+      "paths": [
+        "B_BAM/",
+        "paperless:tax/<tax_year>/"
+      ],
+      "trigger_event": "nj_return_filed",
+      "hold_years": 7,
+      "disposition": "destroy",
+      "approval_tier": "permanent",
+      "permanent_for": "Filed NJ returns themselves",
+      "note": "Fin to confirm which NJ returns BAM files.",
+      "review": "Lenny recommended Dec 30; pending Kevin sign-off",
+      "decision": "Fin (Dec 30, 2026): assumes disregarded single-member LLC (NJ-1040 with Schedule NJ-BUS-1, plus NJ-1040-ES); if an S corp election exists, CBT-100S plus NJ-BUS-1 Part II; ST-50/51 only if registered for sales tax. Entity election and sales tax registration to be confirmed by Kevin. Retention confirmed: 7 years for support files, filed NJ returns permanent."
+    },
+    "bam_corporate_formation": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "LLC formation, EIN, annual reports, registrations",
+      "share": "B_BAM/",
+      "paths": [
+        "B_BAM/",
+        "paperless:bam/"
+      ],
+      "trigger_event": "none",
+      "hold": "permanent",
+      "disposition": "permanent",
+      "approval_tier": "permanent",
+      "hold_years": null,
+      "review": "Lenny recommended Dec 30; pending Kevin sign-off"
+    },
+    "faa_part107_certificate": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Remote pilot certificate and recurrency records",
+      "share": "B_BAM/",
+      "paths": [
+        "B_BAM/",
+        "paperless:bam/"
+      ],
+      "trigger_event": "none",
+      "hold": "permanent",
+      "disposition": "permanent",
+      "approval_tier": "permanent",
+      "hold_years": null,
+      "review": "Lenny recommended Dec 30; pending Kevin sign-off"
+    },
+    "faa_drone_registration": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "FAA drone registrations and renewals",
+      "share": "B_BAM/",
+      "paths": [
+        "B_BAM/",
+        "paperless:bam/"
+      ],
+      "trigger_event": "registration_expired_or_aircraft_disposed",
+      "hold_years": 7,
+      "disposition": "transfer_to_A_Archives",
+      "approval_tier": "permanent",
+      "review": "Lenny recommended Dec 30; pending Kevin sign-off"
+    },
+    "bam_flight_logs": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Flight logs, mission records, LAANC, safety event reports (AirData holds logs at source)",
+      "share": "B_BAM/",
+      "paths": [
+        "B_BAM/",
+        "M_Medialibrary/"
+      ],
+      "trigger_event": "none",
+      "hold_years": null,
+      "disposition": "permanent",
+      "approval_tier": "permanent",
+      "hold": "permanent",
+      "note": "Rose to schedule periodic exports of AirData logs, and DJI Fly records if available, into AIRFILE with date and hash. Check the export before closing or downgrading the AirData account.",
+      "kevin_choice": true,
+      "review": "Lenny recommended Dec 30; pending Kevin sign-off",
+      "decision": "Kevin decided Dec 30, 2026, 12:35 AM ET (relayed by Lenny Legal). Permanent."
+    },
+    "bam_insurance_policies": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "BAM insurance policies, endorsements, renewals",
+      "share": "B_BAM/",
+      "paths": [
+        "B_BAM/",
+        "paperless:bam/"
+      ],
+      "trigger_event": "none",
+      "hold_years": null,
+      "disposition": "permanent",
+      "approval_tier": "permanent",
+      "note": "Premium payment records can follow the tax rows (7 years).",
+      "hold": "permanent",
+      "review": "Lenny recommended Dec 30; pending Kevin sign-off"
+    },
+    "bam_insurance_claims": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Insurance claims, adjuster correspondence, settlements",
+      "share": "B_BAM/",
+      "paths": [
+        "B_BAM/",
+        "paperless:bam/",
+        "paperless:legal/<matter_id>/"
+      ],
+      "trigger_event": "claim_closed_including_any_suit_and_all_appeals",
+      "disposition": "transfer_to_A_Archives",
+      "approval_tier": "permanent",
+      "hold_years": 1,
+      "buffer_years": 1,
+      "note": "Any claim tied to Beacham v. Baron or the estate stays on hold.",
+      "review": "Lenny recommended Dec 30; pending Kevin sign-off"
+    },
+    "bam_equipment_receipts": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Equipment purchase receipts and depreciation records",
+      "share": "B_BAM/",
+      "paths": [
+        "B_BAM/",
+        "paperless:tax/<tax_year>/"
+      ],
+      "trigger_event": "asset_disposed_then_return_for_that_year_filed",
+      "hold_years": 7,
+      "disposition": "destroy",
+      "approval_tier": "permanent",
+      "note": "Life of asset is covered by the trigger; clock starts after disposal."
+    },
+    "opra_requests": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "OPRA requests Kevin filed (ORQ) and correspondence",
+      "share": "R_OPRA/",
+      "paths": [
+        "R_OPRA/records/"
+      ],
+      "trigger_event": "request_closed",
+      "hold": "kevin_choice",
+      "hold_recommended": "permanent",
+      "disposition": "permanent",
+      "approval_tier": "permanent",
+      "removal": "kevin_only",
+      "hold_years": null,
+      "fixed_period_minimum": "Per Lenny: request closed plus at least 45 days, and through final resolution of any GRC or court challenge plus 1 year",
+      "kevin_choice": true,
+      "review": "Lenny recommended Dec 30; pending Kevin sign-off",
+      "decision": "Kevin decided Dec 30, 2026, 12:35 AM ET (relayed by Lenny Legal). Kevin's own OPRA request records kept permanently."
+    },
+    "opra_responses": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Records received from agencies (OPR productions)",
+      "share": "R_OPRA/",
+      "paths": [
+        "R_OPRA/records/"
+      ],
+      "trigger_event": "request_closed",
+      "hold": "kevin_choice",
+      "hold_recommended": "permanent",
+      "disposition": "permanent",
+      "approval_tier": "permanent",
+      "removal": "kevin_only",
+      "hold_years": null,
+      "fixed_period_minimum": "Per Lenny: request closed plus at least 45 days, and through final resolution of any GRC or court challenge plus 1 year",
+      "kevin_choice": true,
+      "review": "Lenny recommended Dec 30; pending Kevin sign-off",
+      "decision": "Kevin decided Dec 30, 2026, 12:35 AM ET (relayed by Lenny Legal). Kevin's own OPRA request records kept permanently."
+    },
+    "litigation_beacham_v_baron": {
+      "legal_hold": true,
+      "disposable": false,
+      "description": "All records of Kelly Beacham v. Kevin M. Baron, MID-L-001276-25",
+      "share": "K_Personal/",
+      "paths": [
+        "K_Personal/",
+        "paperless:legal/<matter_id>/",
+        "A_Archives/packages/legal/"
+      ],
+      "trigger_event": "matter_finally_resolved_all_appeals_ended",
+      "disposition": "permanent",
+      "approval_tier": "permanent",
+      "hold_years": 1,
+      "buffer_years": 1,
+      "note": "Hold stays until Kevin releases it in writing after defense counsel confirms the matter is fully ended, including appeals. The spelling \"Beecham\" survives only in existing folder names.",
+      "review": "Lenny recommended Dec 30; pending Kevin sign-off"
+    },
+    "litigation_other_matters": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Any other legal matter",
+      "share": "K_Personal/",
+      "paths": [
+        "K_Personal/",
+        "paperless:legal/<matter_id>/"
+      ],
+      "trigger_event": "matter_finally_resolved_all_appeals_ended",
+      "disposition": "transfer_to_A_Archives",
+      "approval_tier": "permanent",
+      "hold_years": 1,
+      "buffer_years": 1,
+      "note": "Per Lenny: hold on a written threat of a claim too.",
+      "review": "Lenny recommended Dec 30; pending Kevin sign-off"
+    },
+    "estate_records": {
+      "legal_hold": true,
+      "disposable": false,
+      "description": "Late mother's estate records (death Oct 4, 2026)",
+      "share": "K_Personal/",
+      "trigger_event": "estate_closed",
+      "hold_years": null,
+      "disposition": "permanent",
+      "approval_tier": "permanent",
+      "permanent_recommended_for": "Core estate papers: will, letters, inventory, accountings, releases and refunding bonds, distribution receipts, creditor claim records",
+      "note": "Life insurance benefit statement and any Form 1099-INT: keep with the tax records for the year received, 7 years after that return is filed, and keep the statement with the estate papers.",
+      "review": "Lenny recommended Dec 30; pending Kevin sign-off",
+      "decision": "Kevin decided Dec 30, 2026, 12:36 AM ET (relayed by Lenny Legal): core estate papers (will, letters, inventory, accountings, releases) kept permanently. Basis records stay on estate_inherited_asset_basis."
+    },
+    "estate_inherited_asset_basis": {
+      "legal_hold": true,
+      "disposable": false,
+      "description": "Cost basis records for inherited assets, including inherited shares",
+      "share": "K_Personal/",
+      "paths": [
+        "K_Personal/",
+        "paperless:tax/<tax_year>/"
+      ],
+      "trigger_event": "inherited_asset_sold_then_return_for_that_year_filed",
+      "hold_years": 7,
+      "disposition": "permanent",
+      "approval_tier": "permanent",
+      "review": "Lenny recommended Dec 30; pending Kevin sign-off"
+    },
+    "personal_tax": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Personal federal and NJ returns and support",
+      "share": "K_Personal/",
+      "paths": [
+        "K_Personal/",
+        "paperless:tax/<tax_year>/"
+      ],
+      "trigger_event": "return_filed",
+      "hold_years": 7,
+      "hold_recommended": "permanent_for_returns",
+      "disposition": "destroy",
+      "approval_tier": "permanent"
+    },
+    "school_education_records": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Seton Hall MLS records",
+      "share": "E_Education/",
+      "trigger_event": "program_completed_or_ended",
+      "hold": "permanent",
+      "disposition": "permanent",
+      "approval_tier": "permanent"
+    },
+    "veterans_va_benefits": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "DD-214, service and VA benefits records",
+      "share": "K_Personal/",
+      "trigger_event": "none",
+      "hold": "permanent",
+      "disposition": "permanent",
+      "approval_tier": "permanent"
+    },
+    "medical_personal": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Personal medical records",
+      "share": "K_Personal/",
+      "trigger_event": "none",
+      "hold": "permanent",
+      "disposition": "permanent",
+      "approval_tier": "permanent"
+    },
+    "personal_records_other": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Other personal documents and personal media",
+      "share": "K_Personal/",
+      "paths": [
+        "K_Personal/",
+        "G_OriginalMedia/"
+      ],
+      "trigger_event": "none",
+      "hold": "permanent",
+      "disposition": "permanent",
+      "approval_tier": "permanent"
+    },
+    "scratch_workdir": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Working copies, check-outs, caches, renders in progress",
+      "share": "W_WorkDir/",
+      "trigger_event": "later_of_working_copy_created_and_checkin_verified",
+      "hold_days": 90,
+      "disposition": "destroy",
+      "approval_tier": "scratch"
+    },
+    "transfer_landing": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Bulk, historical and full-drive landing copies",
+      "share": "T_Transfer/",
+      "trigger_event": "copy_routed_and_sha256_verified_at_destination",
+      "hold_days": 90,
+      "disposition": "destroy",
+      "approval_tier": "scratch"
+    },
+    "pipeline_inbox": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Pipeline inbox and cloud inbox copies before promotion",
+      "share": "N_MediaPipeliNe/",
+      "paths": [
+        "N_MediaPipeliNe/01-inbox/",
+        "paperless/staging/"
+      ],
+      "trigger_event": "promotion_verified_S6_or_D4",
+      "hold_days": 90,
+      "disposition": "destroy",
+      "approval_tier": "scratch",
+      "note": "Cloud originals stay until Kevin decides."
+    },
+    "exact_duplicates": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Logged exact duplicate copies",
+      "share": "various",
+      "trigger_event": "duplicate_confirmed_and_canonical_verified",
+      "hold": "follows_canonical_class",
+      "disposition": "destroy",
+      "approval_tier": "permanent"
+    },
+    "historical_containers": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Historical archives registered unopened",
+      "share": "A_Archives/",
+      "paths": [
+        "A_Archives/containers/"
+      ],
+      "trigger_event": "none_until_classified",
+      "hold": "permanent",
+      "disposition": "permanent",
+      "approval_tier": "permanent"
+    },
+    "archive_packages": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Sealed ARC packages",
+      "share": "A_Archives/",
+      "paths": [
+        "A_Archives/packages/"
+      ],
+      "trigger_event": "none",
+      "hold": "follows_longest_class_inside",
+      "disposition": "permanent",
+      "approval_tier": "permanent"
+    },
+    "backup_copybackups": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Local B1 backup copies, including .lrcat backups",
+      "share": "C_CopyBackups/",
+      "trigger_event": "backup_generation_superseded",
+      "hold": "rotation_not_set_rex_to_confirm",
+      "disposition": "destroy",
+      "approval_tier": "scratch",
+      "note": "Never remove a backup that is the only verified backup of a record. Generations holding any legal_hold class are never pruned. Yearly retention 7 years vs forever pending Kevin.",
+      "rotation_proposed": {
+        "daily": 7,
+        "weekly": 4,
+        "monthly": 12,
+        "yearly_years": 7
+      }
+    },
+    "backup_b2_object_lock": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Disaster copy B, Backblaze B2, object lock >=60-90 days",
+      "share": "offsite:backblaze_b2",
+      "trigger_event": "object_version_written",
+      "hold_days": 60,
+      "hold_days_max": 90,
+      "disposition": "follows_records_inside",
+      "approval_tier": "permanent",
+      "note": "Object lock is minimum immutability, not a disposal date."
+    },
+    "backup_cold_offsite": {
+      "legal_hold": false,
+      "disposable": false,
+      "description": "Cold 5 TB interim drive and monthly offsite drive A",
+      "share": "offline_drives",
+      "trigger_event": "backup_generation_superseded",
+      "hold": "follows_records_inside",
+      "disposition": "kevin_approves_wipe",
+      "approval_tier": "permanent"
+    }
+  },
+  "legal_review": "/workspace/team/shared/lenny/retention-register-v1.0-legal-review-2026-12-30.md",
+  "buffer_years": 1,
+  "buffer": {
+    "years": 1,
+    "decision": "Kevin decided Dec 30, 2026, 12:35 AM ET (relayed by Lenny Legal). 1-year buffer adopted for every plus-buffer row."
+  }
+}

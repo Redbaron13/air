@@ -1,0 +1,5 @@
+{
+  "path": "config/retention-register.json",
+  "sha256": "f0cf368e27c111c9a778e546a58b6005abf3fe6317ec17892b677ef9a92b64dc",
+  "optional_nas_copy": "A_Archives/_admin/retention/retention-register.json"
+}
