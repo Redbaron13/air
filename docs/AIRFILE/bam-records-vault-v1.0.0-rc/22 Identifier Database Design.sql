@@ -179,9 +179,6 @@ CREATE TABLE ids.file_location (
     status          text NOT NULL DEFAULT 'present' CHECK (status IN ('present','missing','retired')),
     UNIQUE (storage, path)
 );
--- Idempotent upgrade path for pre-existing deployments of biz.item
-ALTER TABLE biz.item ADD COLUMN IF NOT EXISTS backup_b2_required boolean NOT NULL DEFAULT true;
-ALTER TABLE biz.item ADD COLUMN IF NOT EXISTS backup_b2_encrypted boolean NOT NULL DEFAULT false;
 
 -- =============================================================================
 -- 6. MASTER IDENTIFIER TABLE (with sensitivity, environment, core immutability & composite FK)
