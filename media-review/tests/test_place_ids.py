@@ -201,6 +201,24 @@ class CatalogAssignment(unittest.TestCase):
         self.assertEqual([row["shoot_id"] for row in by_time], ["AA636", "NG636", "NG672"])
         self.assertEqual({row["file_path"] for row in items}, {"/nas/afternoon.jpg", "/nas/new-year.jpg", "/nas/morning.jpg"})
 
+    def test_explicit_shoot_without_capture_time_stays_undated_and_goes_to_review(self):
+        self._import([
+            {"source_system": "nas", "file_path": "/nas/undated.jpg", "filename": "undated.jpg", "media_type": "photo",
+             "location": "Milltown", "shoot_id": "NG636"},
+        ])
+        items = self._items()
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["shoot_id"], "NG636")
+        self.assertIsNone(items[0]["capture_datetime"])
+        self.assertEqual(items[0]["review_status"], "needs-recheck")
+        self.assertEqual(items[0]["qc_status"], "review")
+        conn = sqlite3.connect(self.paths.db)
+        try:
+            years = [row[0] for row in conn.execute("SELECT year FROM place_shoots")]
+            self.assertEqual(years, [])
+        finally:
+            conn.close()
+
     def test_cli_regroup_and_merge(self):
         self._import([
             {"source_system": "nas", "file_path": "/nas/a.jpg", "filename": "a.jpg", "media_type": "photo",
