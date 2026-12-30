@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import tempfile
 import unittest
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
+from PIL import Image
+
 from pipeline.air import backends
+
+DEFAULT_MODEL = "workers-ai/@cf/mistralai/mistral-small-3.1-24b-instruct"
 
 
 PUBLIC_META = {
@@ -183,7 +189,7 @@ class CloudFallbackTests(unittest.TestCase):
         env = {
             "CF_AI_GATEWAY_URL": "https://gateway.example/v1/acct/air-fallback",
             "CF_AI_GATEWAY_TOKEN": "test-token",
-            "CF_AI_GATEWAY_MODEL": "workers-ai/@cf/meta/llama-3.2-11b-vision-instruct",
+            "CF_AI_GATEWAY_MODEL": DEFAULT_MODEL,
         }
         captured = {}
 
@@ -209,7 +215,7 @@ class CloudFallbackTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             image = Path(tmp) / "still.jpg"
-            image.write_bytes(b"\xff\xd8\xff\xd9")
+            Image.new("RGB", (32, 24), (12, 34, 56)).save(image, "JPEG")
             with patch.dict(os.environ, env, clear=False):
                 with patch("urllib.request.urlopen", side_effect=fake_urlopen):
                     with self.assertLogs("pipeline.air.backends", level="INFO") as captured_logs:
@@ -219,7 +225,7 @@ class CloudFallbackTests(unittest.TestCase):
         self.assertEqual(captured["url"], "https://gateway.example/v1/acct/air-fallback/compat/chat/completions")
         self.assertEqual(captured["headers"]["cf-aig-authorization"], "Bearer test-token")
         self.assertEqual(captured["headers"]["authorization"], "Bearer test-token")
-        self.assertEqual(captured["body"]["model"], "workers-ai/@cf/meta/llama-3.2-11b-vision-instruct")
+        self.assertEqual(captured["body"]["model"], DEFAULT_MODEL)
         content = captured["body"]["messages"][0]["content"]
         self.assertEqual(content[0], {"type": "text", "text": "describe the roof"})
         self.assertEqual(content[1]["type"], "image_url")
@@ -227,3 +233,117 @@ class CloudFallbackTests(unittest.TestCase):
         self.assertNotIn("prompt", captured["body"])
         self.assertNotIn("images", captured["body"])
         self.assertNotIn("test-token", "\n".join(captured_logs.output))
+
+    def _capture_gateway(self, image_path: str, env: dict):
+        captured = {}
+
+        class FakeResponse:
+            status = 200
+
+            def read(self):
+                return json.dumps({
+                    "choices": [{"message": {"content": json.dumps({"description": "roof"})}}]
+                }).encode("utf-8")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_urlopen(request, timeout=0):
+            captured["body"] = json.loads(request.data.decode("utf-8"))
+            return FakeResponse()
+
+        with patch.dict(os.environ, env, clear=False):
+            with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+                backends._cf_ai_gateway("describe the roof", image_path)
+        return captured["body"]
+
+    def _preview_image(self, body: dict) -> Image.Image:
+        url = body["messages"][0]["content"][1]["image_url"]["url"]
+        self.assertTrue(url.startswith("data:image/jpeg;base64,"))
+        raw = base64.b64decode(url.split(",", 1)[1])
+        return Image.open(BytesIO(raw))
+
+    def test_default_gateway_model_string(self):
+        self.assertEqual(backends.DEFAULT_CF_AI_GATEWAY_MODEL, DEFAULT_MODEL)
+        self.assertNotIn("llama-3.1-8b", backends.DEFAULT_CF_AI_GATEWAY_MODEL)
+
+    def test_gateway_model_env_override_honored(self):
+        env = {
+            "CF_AI_GATEWAY_URL": "https://gateway.example/v1/acct/air-fallback",
+            "CF_AI_GATEWAY_TOKEN": "test-token",
+            "CF_AI_GATEWAY_MODEL": "workers-ai/@cf/mistralai/mistral-small-3.1-24b-instruct-override",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp) / "still.jpg"
+            Image.new("RGB", (32, 24), (12, 34, 56)).save(image, "JPEG")
+            body = self._capture_gateway(str(image), env)
+        self.assertEqual(body["model"], env["CF_AI_GATEWAY_MODEL"])
+
+    def test_gateway_uses_default_model_when_env_unset(self):
+        env = {
+            "CF_AI_GATEWAY_URL": "https://gateway.example/v1/acct/air-fallback",
+            "CF_AI_GATEWAY_TOKEN": "test-token",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp) / "still.jpg"
+            Image.new("RGB", (32, 24), (12, 34, 56)).save(image, "JPEG")
+            with patch.dict(os.environ, {"CF_AI_GATEWAY_MODEL": ""}, clear=False):
+                body = self._capture_gateway(str(image), env)
+        self.assertEqual(body["model"], DEFAULT_MODEL)
+
+    def test_large_image_preview_downscaled_to_1920(self):
+        env = {
+            "CF_AI_GATEWAY_URL": "https://gateway.example/v1/acct/air-fallback",
+            "CF_AI_GATEWAY_TOKEN": "test-token",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp) / "large.jpg"
+            Image.new("RGB", (2400, 1200), (12, 34, 56)).save(image, "JPEG")
+            original = image.read_bytes()
+            body = self._capture_gateway(str(image), env)
+            preview = self._preview_image(body)
+            sent = base64.b64decode(body["messages"][0]["content"][1]["image_url"]["url"].split(",", 1)[1])
+        self.assertLessEqual(max(preview.size), 1920)
+        self.assertEqual(preview.size, (1920, 960))
+        self.assertNotEqual(sent, original)
+
+    def test_small_image_preview_not_upscaled(self):
+        env = {
+            "CF_AI_GATEWAY_URL": "https://gateway.example/v1/acct/air-fallback",
+            "CF_AI_GATEWAY_TOKEN": "test-token",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp) / "small.jpg"
+            Image.new("RGB", (640, 480), (12, 34, 56)).save(image, "JPEG")
+            original = image.read_bytes()
+            body = self._capture_gateway(str(image), env)
+            preview = self._preview_image(body)
+            sent = base64.b64decode(body["messages"][0]["content"][1]["image_url"]["url"].split(",", 1)[1])
+        self.assertEqual(preview.size, (640, 480))
+        self.assertNotEqual(sent, original)
+
+    def test_preview_strips_exif_gps_and_xmp(self):
+        env = {
+            "CF_AI_GATEWAY_URL": "https://gateway.example/v1/acct/air-fallback",
+            "CF_AI_GATEWAY_TOKEN": "test-token",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp) / "gps.jpg"
+            still = Image.new("RGB", (80, 60), (12, 34, 56))
+            exif = still.getexif()
+            exif[0x8825] = {1: "N", 2: (40.0, 0.0, 0.0), 3: "W", 4: (74.0, 0.0, 0.0)}
+            still.save(image, "JPEG", exif=exif)
+            raw = image.read_bytes()
+            xmp = b"http://ns.adobe.com/xap/1.0/\x00<x:xmpmeta>gps</x:xmpmeta>"
+            app1 = b"\xff\xe1" + (len(xmp) + 2).to_bytes(2, "big") + xmp
+            image.write_bytes(raw[:2] + app1 + raw[2:])
+            self.assertIn(b"http://ns.adobe.com/xap/1.0/", image.read_bytes())
+            body = self._capture_gateway(str(image), env)
+            preview = self._preview_image(body)
+            sent = base64.b64decode(body["messages"][0]["content"][1]["image_url"]["url"].split(",", 1)[1])
+        self.assertFalse(preview.getexif())
+        self.assertNotIn(b"http://ns.adobe.com/xap/1.0/", sent)
+        self.assertNotIn(b"Exif", sent)

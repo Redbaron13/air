@@ -25,7 +25,8 @@ CLOUD_FALLBACK_BLOCKED = frozenset({
     "privileged",
     "client",
 })
-DEFAULT_CF_AI_GATEWAY_MODEL = "workers-ai/@cf/meta/llama-3.2-11b-vision-instruct"
+DEFAULT_CF_AI_GATEWAY_MODEL = "workers-ai/@cf/mistralai/mistral-small-3.1-24b-instruct"
+CLOUD_PREVIEW_MAX_SIDE = 1920
 
 
 class BackendError(RuntimeError):
@@ -311,6 +312,33 @@ def _ollama(prompt: str, image_path: str | None) -> dict:
     return _post_json(f"{base}/api/generate", payload, headers={"Content-Type": "application/json"})
 
 
+def cloud_preview_jpeg(image_path: str) -> bytes:
+    """Return a metadata-stripped JPEG preview. Never upscales. Longest side max 1920."""
+    from io import BytesIO
+
+    from PIL import Image, ImageOps
+
+    try:
+        with Image.open(image_path) as source:
+            image = ImageOps.exif_transpose(source)
+            image = image.convert("RGB")
+            width, height = image.size
+            longest = max(width, height)
+            if longest > CLOUD_PREVIEW_MAX_SIDE:
+                scale = CLOUD_PREVIEW_MAX_SIDE / longest
+                image = image.resize(
+                    (max(1, round(width * scale)), max(1, round(height * scale))),
+                    Image.Resampling.LANCZOS,
+                )
+            preview = Image.new("RGB", image.size)
+            preview.paste(image)
+            buffer = BytesIO()
+            preview.save(buffer, format="JPEG", quality=85)
+            return buffer.getvalue()
+    except Exception as exc:  # noqa: BLE001 - fail closed without sending original bytes
+        raise BackendError(f"Cloud preview failed: {exc.__class__.__name__}") from exc
+
+
 def _cf_ai_gateway(prompt: str, image_path: str | None) -> dict:
     endpoint = (os.environ.get("CF_AI_GATEWAY_URL") or "").rstrip("/")
     token = os.environ.get("CF_AI_GATEWAY_TOKEN") or ""
@@ -321,7 +349,7 @@ def _cf_ai_gateway(prompt: str, image_path: str | None) -> dict:
     if image_path:
         import base64
 
-        encoded = base64.b64encode(Path(image_path).read_bytes()).decode("ascii")
+        encoded = base64.b64encode(cloud_preview_jpeg(image_path)).decode("ascii")
         content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{encoded}"}})
     payload = {
         "model": model,
