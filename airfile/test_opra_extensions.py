@@ -539,6 +539,140 @@ class TestOpraExtensionLog(unittest.TestCase):
         self.assertFalse(opra_extensions.missed_deadline_check(log, "2027-01-08"))
         self.assertTrue(opra_extensions.missed_deadline_check(log, "2027-01-09"))
 
+    def test_silence_after_extended_deadline_and_unsourced_only_extension(self) -> None:
+        log = self._log()
+        log = opra_extensions.append_extension(log, _base_entry(new_deadline_stated="2027-01-08"))
+        view = opra_extensions.derive_extension_view(log, as_of="2027-01-09")
+        self.assertEqual(view["status"], "deemed_denied")
+        self.assertEqual(view["deemed_denial_date"], "2027-01-08")
+        self.assertEqual(view["current_deadline"], "2027-01-08")
+
+        unsourced = self._log()
+        original = unsourced["rows"][0]["original_deadline"]
+        unsourced = opra_extensions.append_extension(unsourced, _base_entry(notice_file_ref=None))
+        missed = opra_extensions.derive_extension_view(unsourced, as_of="2026-12-31")
+        self.assertEqual(missed["status"], "deemed_denied")
+        self.assertEqual(missed["deemed_denial_date"], original)
+        self.assertEqual(missed["current_deadline"], original)
+
+    def test_as_of_missing_flag(self) -> None:
+        view = opra_extensions.derive_extension_view(self._log())
+        self.assertIn("as_of_missing", view["review_flags"])
+        dated = opra_extensions.derive_extension_view(self._log(), as_of="2026-12-18")
+        self.assertNotIn("as_of_missing", dated["review_flags"])
+
+    def test_express_denial_during_suspension_starts_clock(self) -> None:
+        log = self._log()
+        log = opra_extensions.append_extension(
+            log,
+            _base_entry(
+                extension_type="emergency_suspension",
+                reason_category="other",
+                stated_reason="Declared emergency.",
+                notice_file_ref="2026-12-28_emergency-notice.pdf",
+                notice_received_date="2026-12-28",
+                new_deadline_stated=None,
+                date_certain_given=False,
+                added_on="2026-12-28",
+            ),
+        )
+        log = opra_extensions.record_express_denial(
+            log,
+            "2026-12-29",
+            notice_file_ref="2026-12-29_denial-letter.pdf",
+            added_by="rose",
+            added_on="2026-12-29",
+        )
+        view = opra_extensions.derive_extension_view(log, as_of="2026-12-31")
+        self.assertEqual(view["status"], "denied")
+        self.assertEqual(view["express_denial_date"], "2026-12-29")
+        self.assertEqual(
+            view["challenge_deadline"],
+            (_dt.date(2026, 12, 29) + _dt.timedelta(days=45)).isoformat(),
+        )
+        self.assertTrue(view["deadline_suspended"])
+
+    def test_suspension_end_resumes_normal_rules(self) -> None:
+        log = self._log()
+        log = opra_extensions.append_extension(
+            log,
+            _base_entry(
+                extension_type="emergency_suspension",
+                reason_category="other",
+                stated_reason="Declared emergency.",
+                notice_file_ref="2026-12-28_emergency-notice.pdf",
+                notice_received_date="2026-12-28",
+                new_deadline_stated=None,
+                date_certain_given=False,
+                added_on="2026-12-28",
+            ),
+        )
+        blocked = opra_extensions.derive_extension_view(log, as_of="2026-12-31")
+        self.assertNotEqual(blocked["status"], "deemed_denied")
+        self.assertEqual(
+            blocked["earliest_possible_challenge_deadline"],
+            (_dt.date.fromisoformat(blocked["current_deadline"]) + _dt.timedelta(days=45)).isoformat(),
+        )
+        log = opra_extensions.record_suspension_end(
+            log,
+            "2027-01-08",
+            notice_file_ref="2027-01-04_suspension-end.pdf",
+            added_by="rose",
+            added_on="2027-01-04",
+        )
+        resumed = opra_extensions.derive_extension_view(log, as_of="2027-01-05")
+        self.assertFalse(resumed["deadline_suspended"])
+        self.assertEqual(resumed["current_deadline"], "2027-01-08")
+        self.assertEqual(resumed["status"], "open")
+        missed = opra_extensions.derive_extension_view(log, as_of="2027-01-09")
+        self.assertEqual(missed["status"], "deemed_denied")
+        self.assertEqual(missed["deemed_denial_date"], "2027-01-08")
+
+    def test_late_express_denial_also_records_deemed_denial(self) -> None:
+        log = self._log()
+        original = log["rows"][0]["original_deadline"]
+        log = opra_extensions.record_express_denial(
+            log,
+            "2026-12-31",
+            notice_file_ref="2026-12-31_late-denial.pdf",
+            added_by="rose",
+            added_on="2026-12-31",
+        )
+        view = opra_extensions.derive_extension_view(log, as_of="2026-12-31")
+        self.assertEqual(view["express_denial_date"], "2026-12-31")
+        self.assertEqual(view["deemed_denial_date"], original)
+        self.assertEqual(view["denial_date"], original)
+        self.assertIn("deemed_and_express_denial", view["review_flags"])
+        self.assertEqual(
+            view["challenge_deadline"],
+            (_dt.date.fromisoformat(original) + _dt.timedelta(days=45)).isoformat(),
+        )
+
+    def test_on_time_outcome_does_not_clear_existing_denial(self) -> None:
+        log = self._log()
+        log = opra_extensions.record_express_denial(
+            log,
+            "2026-12-10",
+            notice_file_ref="2026-12-10_denial-letter.pdf",
+            added_by="rose",
+            added_on="2026-12-10",
+        )
+        before = opra_extensions.derive_extension_view(log, as_of="2026-12-10")
+        log = opra_extensions.record_agency_outcome(
+            log,
+            0,
+            True,
+            added_by="rose",
+            added_on="2026-12-11",
+            response_date="2026-12-11",
+            notice_file_ref=RESPONSE_REF,
+        )
+        after = opra_extensions.derive_extension_view(log, as_of="2026-12-31")
+        self.assertEqual(after["status"], "denied")
+        self.assertEqual(after["challenge_deadline"], before["challenge_deadline"])
+        self.assertEqual(after["express_denial_date"], "2026-12-10")
+        self.assertIn("outcome_does_not_clear_denial", after["review_flags"])
+
     def test_closure_and_emergency_logic_unaffected(self) -> None:
         before = opra_calendar.add_opra_business_days(RECEIVED, 7, request=REQUEST)
         log = self._log()

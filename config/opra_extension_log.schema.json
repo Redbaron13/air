@@ -18,7 +18,8 @@
           { "$ref": "#/$defs/original" },
           { "$ref": "#/$defs/extension" },
           { "$ref": "#/$defs/outcome" },
-          { "$ref": "#/$defs/express_denial" }
+          { "$ref": "#/$defs/express_denial" },
+          { "$ref": "#/$defs/suspension_end" }
         ]
       }
     }
@@ -158,6 +159,29 @@
         "extension_seq": { "type": "integer", "minimum": 1 },
         "row_kind": { "const": "express_denial" },
         "denial_date": { "$ref": "#/$defs/date" },
+        "notice_file_ref": { "type": ["string", "null"] },
+        "original_deadline": { "$ref": "#/$defs/date" },
+        "notes": { "type": ["string", "null"] },
+        "added_by": { "type": "string" },
+        "added_on": { "$ref": "#/$defs/date" }
+      }
+    },
+    "suspension_end": {
+      "type": "object",
+      "required": [
+        "request_id",
+        "extension_seq",
+        "row_kind",
+        "resumed_deadline",
+        "notice_file_ref",
+        "added_by",
+        "added_on"
+      ],
+      "properties": {
+        "request_id": { "type": "string" },
+        "extension_seq": { "type": "integer", "minimum": 1 },
+        "row_kind": { "const": "suspension_end" },
+        "resumed_deadline": { "$ref": "#/$defs/date" },
         "notice_file_ref": { "type": ["string", "null"] },
         "original_deadline": { "$ref": "#/$defs/date" },
         "notes": { "type": ["string", "null"] },

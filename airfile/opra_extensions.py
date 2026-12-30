@@ -310,9 +310,12 @@ def _replay(
         _add_flag(flags, "dual_due_dates")
     if fallback_years:
         _add_flag(flags, "fallback_weekends_only_years")
+    if as_of is None:
+        _add_flag(flags, "as_of_missing")
     answered_on_time = False
     deemed_dates: list[str] = []
     express_dates: list[str] = []
+    blocked_deemed_dates: list[str] = []
     first_storage_notice: _dt.date | None = None
     first_storage_cap: str | None = None
     agency_count = 0
@@ -326,7 +329,8 @@ def _replay(
 
     def apply_denial(kind: str, denial_date: str) -> None:
         nonlocal status
-        if suspended():
+        if kind == "deemed" and suspended():
+            blocked_deemed_dates.append(denial_date)
             _add_flag(flags, "deemed_denial_blocked_by_suspension")
             _add_flag(flags, "deadline_suspended")
             return
@@ -498,9 +502,13 @@ def _replay(
                 _add_flag(flags, "pending_source")
                 continue
             if outcome.get("agency_met_new_deadline") is True:
+                already_denied = status in {"deemed_denied", "denied"} or bool(deemed_dates or express_dates)
                 if response_date and _parse_date(response_date, "response_date") <= _parse_date(current, "current"):
-                    answered_on_time = True
-                    status = "answered"
+                    if already_denied:
+                        _add_flag(flags, "outcome_does_not_clear_denial")
+                    else:
+                        answered_on_time = True
+                        status = "answered"
                 else:
                     _add_flag(flags, "late_response")
             elif outcome.get("agency_met_new_deadline") is False:
@@ -511,21 +519,37 @@ def _replay(
             denial_row = effective if effective.get("row_kind") == "express_denial" else row
             derived_rows.append(copy.deepcopy(denial_row))
             if notice_file_ref_is_usable(denial_row.get("notice_file_ref")):
-                apply_denial("express", denial_row["denial_date"])
+                express_date = denial_row["denial_date"]
+                apply_denial("express", express_date)
+                if (
+                    not answered_on_time
+                    and _parse_date(express_date, "denial_date") > _parse_date(current, "current_deadline")
+                ):
+                    apply_denial("deemed", current)
+            else:
+                _add_flag(flags, "pending_source")
+            continue
+        if row.get("row_kind") == "suspension_end" or effective.get("row_kind") == "suspension_end":
+            end_row = effective if effective.get("row_kind") == "suspension_end" else row
+            derived_rows.append(copy.deepcopy(end_row))
+            if notice_file_ref_is_usable(end_row.get("notice_file_ref")):
+                calendar_suspended = False
+                event_suspended = False
+                if end_row.get("resumed_deadline"):
+                    current = end_row["resumed_deadline"]
             else:
                 _add_flag(flags, "pending_source")
             continue
         derived_rows.append(copy.deepcopy(effective))
 
-    # Silence: original deadline passed, no on-time response, no agency extension.
+    # Silence: as_of after the current deadline, unanswered, whether or not extensions exist.
     if (
         as_of is not None
-        and as_of > _parse_date(original, "original_deadline")
+        and as_of > _parse_date(current, "current_deadline")
         and not answered_on_time
-        and agency_count == 0
-        and status not in {"deemed_denied", "denied", "answered"}
+        and status != "answered"
     ):
-        apply_denial("deemed", original)
+        apply_denial("deemed", current)
 
     denial_candidates = deemed_dates + express_dates
     denial_date = min(denial_candidates) if denial_candidates else None
@@ -533,6 +557,12 @@ def _replay(
     court = None
     if denial_date and status in {"deemed_denied", "denied"}:
         challenge, court = _challenge_pair(_parse_date(denial_date, "denial_date"), holidays_path)
+    earliest_possible = None
+    if blocked_deemed_dates and not denial_date:
+        earliest_possible = add_calendar_days(
+            _parse_date(min(blocked_deemed_dates), "blocked_deemed_date"),
+            CHALLENGE_CALENDAR_DAYS,
+        ).isoformat()
 
     missed = False
     if as_of is not None:
@@ -561,6 +591,7 @@ def _replay(
         "denial_date": denial_date,
         "challenge_deadline": challenge,
         "court_challenge_deadline": court,
+        "earliest_possible_challenge_deadline": earliest_possible,
         "review_flags": flags,
         "deadline_missed": missed,
         "answered_on_time": answered_on_time,
@@ -781,6 +812,37 @@ def record_express_denial(
             "extension_seq": _next_seq(log["rows"]),
             "row_kind": "express_denial",
             "denial_date": denied.isoformat(),
+            "notice_file_ref": notice_file_ref,
+            "original_deadline": log["rows"][0]["original_deadline"],
+            "notes": notes,
+            "added_by": added_by,
+            "added_on": added.isoformat(),
+        }
+    )
+    return log
+
+
+def record_suspension_end(
+    log: dict[str, Any],
+    resumed_deadline: _dt.date | str,
+    *,
+    notice_file_ref: str | None,
+    added_by: str,
+    added_on: _dt.date | str,
+    notes: str | None = None,
+) -> dict[str, Any]:
+    """Append a sourced event that ends a suspension and sets the resumed deadline."""
+    log = _require_log(copy.deepcopy(log))
+    resumed = _parse_date(resumed_deadline, "resumed_deadline")
+    added = _parse_date(added_on, "added_on")
+    if not isinstance(added_by, str) or not added_by.strip():
+        raise OpraExtensionLogError("added_by is required")
+    log["rows"].append(
+        {
+            "request_id": log["request_id"],
+            "extension_seq": _next_seq(log["rows"]),
+            "row_kind": "suspension_end",
+            "resumed_deadline": resumed.isoformat(),
             "notice_file_ref": notice_file_ref,
             "original_deadline": log["rows"][0]["original_deadline"],
             "notes": notes,
