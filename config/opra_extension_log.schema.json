@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/Redbaron13/air/config/opra_extension_log.schema.json",
   "title": "OPRA per-request extension log v2",
-  "description": "Append-only ORQ deadline log. Row 0 is the original statutory deadline. Effective deadline is derived at read time. Business-day math and the 45-day challenge_deadline are pending Thomas's review. Not legal advice.",
+  "description": "Append-only ORQ deadline log. Row 0 is the original statutory deadline. Effective deadline is derived at read time. Thomas signed off on the core math on Dec 30, 2026. Alert callers must pass as_of. Not legal advice.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "request_id", "rows"],
@@ -19,7 +19,8 @@
           { "$ref": "#/$defs/extension" },
           { "$ref": "#/$defs/outcome" },
           { "$ref": "#/$defs/express_denial" },
-          { "$ref": "#/$defs/suspension_end" }
+          { "$ref": "#/$defs/suspension_end" },
+          { "$ref": "#/$defs/commercial_period_notice" }
         ]
       }
     }
@@ -44,6 +45,8 @@
         "row_kind": { "const": "original" },
         "request_received_date": { "$ref": "#/$defs/date" },
         "commercial_purpose": { "type": "boolean" },
+        "daniels_law_review": { "type": "boolean" },
+        "fourteen_day_request": { "type": "boolean" },
         "original_deadline": { "$ref": "#/$defs/date" },
         "statutory_business_days": { "enum": [7, 14] },
         "deadline_calc": { "type": "object" },
@@ -135,7 +138,7 @@
         "outcome_for_seq": { "type": "integer", "minimum": 0 },
         "agency_met_new_deadline": { "type": "boolean" },
         "current_deadline_at_outcome": { "$ref": "#/$defs/date" },
-        "response_date": { "$ref": "#/$defs/date" },
+        "response_date": { "anyOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }] },
         "notice_file_ref": { "type": ["string", "null"] },
         "original_deadline": { "$ref": "#/$defs/date" },
         "notes": { "type": ["string", "null"] },
@@ -182,6 +185,29 @@
         "extension_seq": { "type": "integer", "minimum": 1 },
         "row_kind": { "const": "suspension_end" },
         "resumed_deadline": { "$ref": "#/$defs/date" },
+        "notice_file_ref": { "type": ["string", "null"] },
+        "original_deadline": { "$ref": "#/$defs/date" },
+        "notes": { "type": ["string", "null"] },
+        "added_by": { "type": "string" },
+        "added_on": { "$ref": "#/$defs/date" }
+      }
+    },
+    "commercial_period_notice": {
+      "type": "object",
+      "required": [
+        "request_id",
+        "extension_seq",
+        "row_kind",
+        "notice_date",
+        "notice_file_ref",
+        "added_by",
+        "added_on"
+      ],
+      "properties": {
+        "request_id": { "type": "string" },
+        "extension_seq": { "type": "integer", "minimum": 1 },
+        "row_kind": { "const": "commercial_period_notice" },
+        "notice_date": { "$ref": "#/$defs/date" },
         "notice_file_ref": { "type": ["string", "null"] },
         "original_deadline": { "$ref": "#/$defs/date" },
         "notes": { "type": ["string", "null"] },

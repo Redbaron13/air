@@ -3,8 +3,8 @@
 Row 0 is the original statutory deadline and is never edited. Agency extensions,
 emergency-suspension events, outcomes, and express denials are appended.
 Corrections are new rows. Stored rows are never mutated; derived values are
-recomputed on read. Business-day math and the 45-day challenge period are
-pending Thomas's review. This module is not legal advice.
+recomputed on read. Thomas signed off on the core math on Dec 30, 2026.
+Alert callers must pass as_of. This module is not legal advice.
 """
 
 from __future__ import annotations
@@ -70,8 +70,8 @@ def notice_file_ref_is_usable(notice_file_ref: Any) -> bool:
     return True
 
 
-def statutory_window_days(commercial_purpose: bool) -> int:
-    return 14 if commercial_purpose else 7
+def statutory_window_days(commercial_purpose: bool, daniels_law_review: bool = False) -> int:
+    return 14 if commercial_purpose or daniels_law_review else 7
 
 
 def add_calendar_days(start: _dt.date, days: int) -> _dt.date:
@@ -178,6 +178,7 @@ def new_extension_log(
     request_received_date: _dt.date | str,
     *,
     commercial_purpose: bool = False,
+    daniels_law_review: bool = False,
     request: Any = None,
     holidays_path: Path | None = None,
     closures_path: Path | None = None,
@@ -188,9 +189,11 @@ def new_extension_log(
         raise OpraExtensionLogError("request_id is required")
     if not isinstance(commercial_purpose, bool):
         raise OpraExtensionLogError("commercial_purpose must be a boolean")
+    if not isinstance(daniels_law_review, bool):
+        raise OpraExtensionLogError("daniels_law_review must be a boolean")
     received = _parse_date(request_received_date, "request_received_date")
     recorded_on = _parse_date(added_on, "added_on") if added_on is not None else received
-    window = statutory_window_days(commercial_purpose)
+    window = statutory_window_days(commercial_purpose, daniels_law_review)
     clock = _calendar_clock(
         received,
         window,
@@ -204,6 +207,8 @@ def new_extension_log(
         "row_kind": "original",
         "request_received_date": received.isoformat(),
         "commercial_purpose": commercial_purpose,
+        "daniels_law_review": daniels_law_review,
+        "fourteen_day_request": window == 14,
         "original_deadline": clock["clock"],
         "statutory_business_days": window,
         "deadline_calc": clock["calc"],
@@ -320,6 +325,9 @@ def _replay(
     first_storage_cap: str | None = None
     agency_count = 0
     first_circumstances_seen = False
+    commercial_candidates: list[str] = []
+    suspension_deadline_in_effect: str | None = original if calendar_suspended else None
+    agency_notice_by_day7 = False
     derived_rows: list[dict[str, Any]] = [copy.deepcopy(row0)]
     replacements = _correction_target_map(rows)
     superseded = _superseded_seqs(rows)
@@ -351,11 +359,22 @@ def _replay(
     def evaluate_extension(row: dict[str, Any], position_seq: int) -> dict[str, Any]:
         nonlocal current, agency_count, first_storage_notice, first_storage_cap
         nonlocal event_suspended, first_circumstances_seen, dual_due_dates
+        nonlocal suspension_deadline_in_effect, agency_notice_by_day7
         derived = copy.deepcopy(row)
         notice_received = _parse_date(row["notice_received_date"], "notice_received_date")
         usable = notice_file_ref_is_usable(row.get("notice_file_ref"))
         deadline_before = current
         notice_timely = notice_received <= _parse_date(deadline_before, "deadline_before")
+        if usable:
+            day7_seen = _calendar_clock(
+                _parse_date(row0["request_received_date"], "request_received_date"),
+                COMMERCIAL_NOTICE_BUSINESS_DAYS,
+                request=request,
+                holidays_path=holidays_path,
+                closures_path=closures_path,
+            )["clock"]
+            if notice_received <= _parse_date(day7_seen, "day7"):
+                agency_notice_by_day7 = True
         new_deadline = None
         if row.get("date_certain_given") and row.get("new_deadline_stated"):
             new_deadline = _parse_date(row["new_deadline_stated"], "new_deadline_stated")
@@ -412,28 +431,51 @@ def _replay(
                 if within_21 is False:
                     review_flags.append("storage_over_21bd")
 
-        if (
-            row0.get("commercial_purpose")
-            and extension_type == "circumstances"
-            and not first_circumstances_seen
-        ):
+        received = _parse_date(row0["request_received_date"], "request_received_date")
+        day7 = _calendar_clock(
+            received,
+            COMMERCIAL_NOTICE_BUSINESS_DAYS,
+            request=request,
+            holidays_path=holidays_path,
+            closures_path=closures_path,
+        )["clock"]
+        fourteen_day = bool(row0.get("fourteen_day_request") or row0.get("commercial_purpose") or row0.get("daniels_law_review"))
+        day14 = row0["original_deadline"] if fourteen_day else day7
+        kept_after_day7 = False
+        if extension_type == "storage_archive":
+            window_end = day14 if fourteen_day else day7
+            notice_timely = notice_received <= _parse_date(window_end, "storage_window") and notice_received <= _parse_date(deadline_before, "deadline_before")
+        elif extension_type == "circumstances" and not first_circumstances_seen:
             first_circumstances_seen = True
-            day7 = _calendar_clock(
-                _parse_date(row0["request_received_date"], "request_received_date"),
-                COMMERCIAL_NOTICE_BUSINESS_DAYS,
-                request=request,
-                holidays_path=holidays_path,
-                closures_path=closures_path,
-            )["clock"]
-            if notice_received > _parse_date(day7, "commercial_day7"):
+            if notice_received <= _parse_date(day7, "day7"):
+                notice_timely = True
+            elif (
+                fourteen_day
+                and notice_received <= _parse_date(day14, "day14")
+                and notice_received <= _parse_date(deadline_before, "deadline_before")
+            ):
+                notice_timely = True
+                kept_after_day7 = True
                 review_flags.append("commercial_notice_after_7bd")
+                commercial_candidates.append(day14)
+            else:
+                notice_timely = False
+        elif extension_type == "circumstances":
+            notice_timely = notice_received <= _parse_date(deadline_before, "deadline_before")
 
         moves = False
         deemed = False
         deemed_date = None
         if extension_type == "emergency_suspension":
             if usable:
+                if (
+                    not answered_on_time
+                    and notice_received > _parse_date(deadline_before, "deadline_before")
+                    and status not in {"deemed_denied", "denied", "answered"}
+                ):
+                    apply_denial("deemed", deadline_before)
                 event_suspended = True
+                suspension_deadline_in_effect = deadline_before
                 _add_flag(flags, "deadline_suspended")
         elif extension_type in AGENCY_EXTENSION_TYPES and usable:
             if (not notice_timely) or new_deadline is None:
@@ -497,13 +539,15 @@ def _replay(
             target_seq = outcome.get("outcome_for_seq")
             target = next((item for item in rows if item.get("extension_seq") == target_seq), None)
             usable = notice_file_ref_is_usable(outcome.get("notice_file_ref"))
-            response_date = outcome.get("response_date") or outcome.get("added_on")
+            response_date = outcome.get("response_date")
             if not usable:
                 _add_flag(flags, "pending_source")
                 continue
             if outcome.get("agency_met_new_deadline") is True:
                 already_denied = status in {"deemed_denied", "denied"} or bool(deemed_dates or express_dates)
-                if response_date and _parse_date(response_date, "response_date") <= _parse_date(current, "current"):
+                if not response_date:
+                    _add_flag(flags, "response_date_missing")
+                elif _parse_date(response_date, "response_date") <= _parse_date(current, "current"):
                     if already_denied:
                         _add_flag(flags, "outcome_does_not_clear_denial")
                     else:
@@ -532,11 +576,29 @@ def _replay(
         if row.get("row_kind") == "suspension_end" or effective.get("row_kind") == "suspension_end":
             end_row = effective if effective.get("row_kind") == "suspension_end" else row
             derived_rows.append(copy.deepcopy(end_row))
-            if notice_file_ref_is_usable(end_row.get("notice_file_ref")):
+            if not suspended():
+                _add_flag(flags, "orphaned_suspension_end")
+            elif notice_file_ref_is_usable(end_row.get("notice_file_ref")):
                 calendar_suspended = False
                 event_suspended = False
                 if end_row.get("resumed_deadline"):
                     current = end_row["resumed_deadline"]
+            else:
+                _add_flag(flags, "pending_source")
+            continue
+        if row.get("row_kind") == "commercial_period_notice" or effective.get("row_kind") == "commercial_period_notice":
+            notice_row = effective if effective.get("row_kind") == "commercial_period_notice" else row
+            derived_rows.append(copy.deepcopy(notice_row))
+            if notice_file_ref_is_usable(notice_row.get("notice_file_ref")):
+                day7_seen = _calendar_clock(
+                    _parse_date(row0["request_received_date"], "request_received_date"),
+                    COMMERCIAL_NOTICE_BUSINESS_DAYS,
+                    request=request,
+                    holidays_path=holidays_path,
+                    closures_path=closures_path,
+                )["clock"]
+                if _parse_date(notice_row["notice_date"], "notice_date") <= _parse_date(day7_seen, "day7"):
+                    agency_notice_by_day7 = True
             else:
                 _add_flag(flags, "pending_source")
             continue
@@ -557,10 +619,28 @@ def _replay(
     court = None
     if denial_date and status in {"deemed_denied", "denied"}:
         challenge, court = _challenge_pair(_parse_date(denial_date, "denial_date"), holidays_path)
+    fourteen_day = bool(row0.get("fourteen_day_request") or row0.get("commercial_purpose") or row0.get("daniels_law_review"))
+    day7 = _calendar_clock(
+        _parse_date(row0["request_received_date"], "request_received_date"),
+        COMMERCIAL_NOTICE_BUSINESS_DAYS,
+        request=request,
+        holidays_path=holidays_path,
+        closures_path=closures_path,
+    )["clock"]
+    if fourteen_day and not agency_notice_by_day7:
+        _add_flag(flags, "fourteen_day_notice_missing_by_day7")
+        commercial_candidates.append(day7)
+    candidate_dates: list[str] = []
+    if suspension_deadline_in_effect:
+        candidate_dates.append(suspension_deadline_in_effect)
+    candidate_dates.extend(blocked_deemed_dates)
+    candidate_dates.extend(commercial_candidates)
+    if denial_date:
+        candidate_dates.append(denial_date)
     earliest_possible = None
-    if blocked_deemed_dates and not denial_date:
+    if candidate_dates:
         earliest_possible = add_calendar_days(
-            _parse_date(min(blocked_deemed_dates), "blocked_deemed_date"),
+            _parse_date(min(candidate_dates), "candidate_date"),
             CHALLENGE_CALENDAR_DAYS,
         ).isoformat()
 
@@ -596,8 +676,9 @@ def _replay(
         "deadline_missed": missed,
         "answered_on_time": answered_on_time,
         "storage_cap_date": first_storage_cap,
-        "challenge_deadline_pending_review": True,
-        "business_day_math_pending_review": True,
+        "challenge_deadline_pending_review": False,
+        "business_day_math_pending_review": False,
+        "commercial_window_signed_off": True,
     }
 
 
@@ -606,7 +687,7 @@ def derive_extension_view(
     *,
     as_of: _dt.date | str | None = None,
 ) -> dict[str, Any]:
-    """Derive original_deadline, current_deadline, status, and flags from the rows."""
+    """Derive deadlines and flags. Alert callers must pass as_of."""
     as_of_date = _parse_date(as_of, "as_of") if as_of is not None else None
     return _replay(log, as_of=as_of_date)
 
@@ -771,7 +852,9 @@ def record_agency_outcome(
                 f"extension_seq {extension_seq} is not the current deadline row"
             )
     added = _parse_date(added_on, "added_on")
-    responded = _parse_date(response_date, "response_date") if response_date is not None else added
+    if agency_met_new_deadline and response_date is None:
+        raise OpraExtensionLogError("response_date is required when agency_met_new_deadline is true")
+    responded = _parse_date(response_date, "response_date") if response_date is not None else None
     log["rows"].append(
         {
             "request_id": log["request_id"],
@@ -780,7 +863,7 @@ def record_agency_outcome(
             "outcome_for_seq": extension_seq,
             "agency_met_new_deadline": agency_met_new_deadline,
             "current_deadline_at_outcome": view["current_deadline"],
-            "response_date": responded.isoformat(),
+            "response_date": responded.isoformat() if responded else None,
             "notice_file_ref": notice_file_ref,
             "original_deadline": log["rows"][0]["original_deadline"],
             "notes": notes,
@@ -833,6 +916,8 @@ def record_suspension_end(
 ) -> dict[str, Any]:
     """Append a sourced event that ends a suspension and sets the resumed deadline."""
     log = _require_log(copy.deepcopy(log))
+    if not derive_extension_view(log).get("deadline_suspended"):
+        raise OpraExtensionLogError("suspension_end requires an active suspension")
     resumed = _parse_date(resumed_deadline, "resumed_deadline")
     added = _parse_date(added_on, "added_on")
     if not isinstance(added_by, str) or not added_by.strip():
@@ -853,9 +938,49 @@ def record_suspension_end(
     return log
 
 
+def record_commercial_period_notice(
+    log: dict[str, Any],
+    notice_date: _dt.date | str,
+    *,
+    notice_file_ref: str | None,
+    added_by: str,
+    added_on: _dt.date | str,
+    notes: str | None = None,
+) -> dict[str, Any]:
+    """Append a sourced notice that the agency invoked the 14-day period."""
+    log = _require_log(copy.deepcopy(log))
+    noticed = _parse_date(notice_date, "notice_date")
+    added = _parse_date(added_on, "added_on")
+    if not isinstance(added_by, str) or not added_by.strip():
+        raise OpraExtensionLogError("added_by is required")
+    log["rows"].append(
+        {
+            "request_id": log["request_id"],
+            "extension_seq": _next_seq(log["rows"]),
+            "row_kind": "commercial_period_notice",
+            "notice_date": noticed.isoformat(),
+            "notice_file_ref": notice_file_ref,
+            "original_deadline": log["rows"][0]["original_deadline"],
+            "notes": notes,
+            "added_by": added_by,
+            "added_on": added.isoformat(),
+        }
+    )
+    return log
+
+
+def alert_deadline_view(log: dict[str, Any], as_of: _dt.date | str) -> dict[str, Any]:
+    """Alert view. as_of is required."""
+    if as_of is None:
+        raise OpraExtensionLogError("as_of is required for deadline alerts")
+    return derive_extension_view(log, as_of=as_of)
+
+
 def missed_deadline_check(log: dict[str, Any], as_of: _dt.date | str) -> bool:
-    """Missed-deadline checks use current_deadline derived from the log."""
-    return bool(derive_extension_view(log, as_of=as_of)["deadline_missed"])
+    """Missed-deadline checks use current_deadline derived from the log. as_of is required."""
+    if as_of is None:
+        raise OpraExtensionLogError("as_of is required for deadline alerts")
+    return bool(alert_deadline_view(log, as_of)["deadline_missed"])
 
 
 def load_extension_log_schema(path: Path | None = None) -> dict[str, Any]:
