@@ -31,22 +31,6 @@ def is_local_ollama_url(url: str) -> bool:
     except ValueError:
         return False
     return ip.is_loopback or ip.is_private or ip in _TAILSCALE_NET
-_TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
-
-
-def is_local_ollama_url(url: str) -> bool:
-    """Return True only for loopback, RFC1918 private LAN, or Tailscale CGNAT HTTP(S) Ollama URLs."""
-    parsed = urllib.parse.urlparse((url or "").strip())
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        return False
-    host = parsed.hostname.lower()
-    if host == "localhost":
-        return True
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    return ip.is_loopback or ip.is_private or ip in _TAILSCALE_NET
 
 
 def assert_cloud_ai_allowed(asset_meta: dict | None, *, allow_cloud_public: bool = False) -> None:
