@@ -17,7 +17,8 @@
         "oneOf": [
           { "$ref": "#/$defs/original" },
           { "$ref": "#/$defs/extension" },
-          { "$ref": "#/$defs/outcome" }
+          { "$ref": "#/$defs/outcome" },
+          { "$ref": "#/$defs/express_denial" }
         ]
       }
     }
@@ -130,10 +131,34 @@
         "request_id": { "type": "string" },
         "extension_seq": { "type": "integer", "minimum": 1 },
         "row_kind": { "const": "outcome" },
-        "outcome_for_seq": { "type": "integer", "minimum": 1 },
+        "outcome_for_seq": { "type": "integer", "minimum": 0 },
         "agency_met_new_deadline": { "type": "boolean" },
-        "deemed_denial_date": { "anyOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }] },
-        "challenge_deadline": { "anyOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }] },
+        "current_deadline_at_outcome": { "$ref": "#/$defs/date" },
+        "response_date": { "$ref": "#/$defs/date" },
+        "notice_file_ref": { "type": ["string", "null"] },
+        "original_deadline": { "$ref": "#/$defs/date" },
+        "notes": { "type": ["string", "null"] },
+        "added_by": { "type": "string" },
+        "added_on": { "$ref": "#/$defs/date" }
+      }
+    },
+    "express_denial": {
+      "type": "object",
+      "required": [
+        "request_id",
+        "extension_seq",
+        "row_kind",
+        "denial_date",
+        "notice_file_ref",
+        "added_by",
+        "added_on"
+      ],
+      "properties": {
+        "request_id": { "type": "string" },
+        "extension_seq": { "type": "integer", "minimum": 1 },
+        "row_kind": { "const": "express_denial" },
+        "denial_date": { "$ref": "#/$defs/date" },
+        "notice_file_ref": { "type": ["string", "null"] },
         "original_deadline": { "$ref": "#/$defs/date" },
         "notes": { "type": ["string", "null"] },
         "added_by": { "type": "string" },
