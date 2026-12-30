@@ -231,6 +231,10 @@ def _validate_register(register):
             raise ValueError(f"Record class {name!r} has an unknown approval_tier.")
         if "decision" in entry and not isinstance(entry.get("decision"), (str, dict)):
             raise ValueError(f"Record class {name!r} has an invalid decision field.")
+        if "buffer_years" in entry:
+            raise ValueError(
+                f"Record class {name!r} has per-row buffer_years; hold_years must be the full period."
+            )
     return register
 
 

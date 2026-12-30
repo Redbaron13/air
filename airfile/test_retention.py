@@ -395,10 +395,14 @@ class RetentionRegister(unittest.TestCase):
             self.assertEqual(shipped["classes"][name]["hold_years"], 7, name)
             self.assertNotIn("buffer_years", shipped["classes"][name], name)
         fixture = self._fixture_register()
+        fixture["buffer_years"] = shipped["buffer_years"]
+        fixture["buffer"] = shipped["buffer"]
         for name in ("bam_insurance_claims", "litigation_beacham_v_baron", "litigation_other_matters"):
             fixture["classes"][name]["hold_years"] = shipped["classes"][name]["hold_years"]
             fixture["classes"][name].pop("buffer_years", None)
         self._install_fixture(fixture)
+        self.assertEqual(fixture["buffer_years"], 1)
+        self.assertEqual(fixture["buffer"]["years"], 1)
         register = deletion._retention_register()
         today = date.fromisoformat(deletion._today())
         seventh = self._years_ago(today, 7)
@@ -419,6 +423,23 @@ class RetentionRegister(unittest.TestCase):
                 eight = deletion._add_years(date.fromisoformat(trigger), 8)
                 self.assertLess(retain_until, eight)
                 self.assertEqual(retain_until, deletion._add_years(date.fromisoformat(trigger), 7))
+
+    def test_per_row_buffer_years_is_refused(self):
+        fixture = self._fixture_register()
+        fixture["classes"]["litigation_other_matters"]["buffer_years"] = 1
+        self._install_fixture(fixture)
+        item = self._member("K_Personal/buffered.txt", "buffered", "litigation_other_matters", trigger_date="2000-01-01")
+        with self.assertRaisesRegex(ValueError, "hold_years must be the full period"):
+            controls.act(self.root, {
+                "action": "retire",
+                "files": [item],
+                "evidence": self._evidence(item),
+                "kind": "permanent",
+                "approvals": self._approvals(),
+            })
+        self.assertTrue(Path(item["path"]).exists())
+        shipped = json.loads(MASTER.read_text())
+        deletion._validate_register(shipped)
 
     def test_coi_tied_to_claim_uses_later_of_two_dates(self):
         self._install_fixture()
