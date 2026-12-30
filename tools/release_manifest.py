@@ -6,6 +6,7 @@ from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 paths=[root/"airfile-run",root/"server.ts",root/"bun.lock",root/"package.json"]
 for folder,patterns in {"airfile":["*.py","*.js","*.html","*.yaml","*.command","samples/*"],
+                        "config":["*.json"],
                         "pipeline":["**/*.py","**/*.sql","**/*.json","requirements.txt"],
                         "src":["**/*.ts"],"public":["**/*.html","**/*.js"]}.items():
     for pattern in patterns:paths.extend((root/folder).glob(pattern))
