@@ -168,7 +168,7 @@ Rules:
 | Safeguard | What it does | State |
 | --- | --- | --- |
 | Primary database | Self-hosted PostgreSQL 17 on bam-core-02; HPE server is the backup | Decided [K, 2026-12-30] |
-| Point-in-time restore | pgBackRest continuous WAL archiving to encrypted Backblaze B2 | Documented; yearly 7-year retention PENDING Kevin |
+| Point-in-time restore | pgBackRest continuous WAL archiving to encrypted Backblaze B2 | Documented; yearly backups kept 10 years, decided. Kevin's direct message to Rose, Dec 30, 2026, 5:06 AM ET: "Yearly backups keep 10 years". Backups holding legal-hold data are never pruned. |
 | Nightly logical dumps | `pg_dump` to NAS and disaster B, with SHA-256 sidecar | Proposed [P] |
 | Local copies | SQLite copy on each device and on bamnas | Proposed [P] |
 | Exports | CSV and JSON snapshots of every table, dated, never overwritten | Matches existing `bamid snapshot` design |

@@ -46,9 +46,9 @@ Rex sets up swap, `air-db`, and pgBackRest after merge, then runs the restore te
 | --- | --- | --- |
 | Operational full backups | `repo1-retention-full=4` | Documented default |
 | Operational differential backups | `repo1-retention-diff=14` | Documented default |
-| Yearly backups kept 7 years | roK proposal | **PENDING Kevin** |
+| Yearly backups kept 10 years | Kevin's direct message to Rose, Dec 30, 2026, 5:06 AM ET: "Yearly backups keep 10 years" | **Decided** |
 
-Do not enable 7-year yearly retention until Kevin decides.
+Yearly backups are kept 10 years. Backups holding legal-hold data are never pruned.
 
 Disaster B object lock of at least 60–90 days for file backups is unchanged. bamnas hardening stays deferred until the project is complete.
 

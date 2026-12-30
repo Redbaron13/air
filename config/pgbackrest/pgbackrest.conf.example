@@ -25,9 +25,11 @@ compress-type=zst
 log-level-console=info
 log-level-file=detail
 
-# Yearly full backups kept 7 years is PENDING Kevin. Do not enable until decided.
+# Yearly backups keep 10 years. Decided by Kevin.
+# Source: Kevin's direct message to Rose, Dec 30, 2026, 5:06 AM ET: "Yearly backups keep 10 years"
+# Backups holding legal-hold data are never pruned.
 # repo1-retention-full-type=time
-# Proposed yearly archive prefix (not active): repo1-path=/air/pgbackrest-yearly
+# Yearly archive prefix: repo1-path=/air/pgbackrest-yearly
 
 [air-db]
 pg1-path=/var/lib/postgresql/data
