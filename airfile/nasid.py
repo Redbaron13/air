@@ -157,7 +157,8 @@ CREATE TABLE IF NOT EXISTS items (
     tax_year INTEGER,
     filing_date TEXT,
     cloud_b_allowed INTEGER NOT NULL DEFAULT 0,
-    backup_b2_encrypted INTEGER NOT NULL DEFAULT 1,
+    backup_b2_required INTEGER NOT NULL DEFAULT 1,
+    backup_b2_encrypted INTEGER NOT NULL DEFAULT 0,
     sidecar_path TEXT,
     created_at TEXT NOT NULL
 );
@@ -312,10 +313,27 @@ class NasRegistry:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.executescript(DDL)
-        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(items)").fetchall()}
-        if "backup_b2_encrypted" not in cols:
-            self.conn.execute("ALTER TABLE items ADD COLUMN backup_b2_encrypted INTEGER NOT NULL DEFAULT 1")
+        self._migrate_schema()
         self._seed_defaults()
+
+    def _migrate_schema(self) -> None:
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(items)").fetchall()}
+            for col, ddl_def in (
+                ("backup_b2_required", "INTEGER NOT NULL DEFAULT 1"),
+                ("backup_b2_encrypted", "INTEGER NOT NULL DEFAULT 0"),
+            ):
+                if col not in cols:
+                    try:
+                        self.conn.execute(f"ALTER TABLE items ADD COLUMN {col} {ddl_def}")
+                    except sqlite3.OperationalError as exc:
+                        if "duplicate column" not in str(exc).lower():
+                            raise
+            self.conn.commit()
+        except Exception:
+            self.conn.rollback()
+            raise
 
     def close(self) -> None:
         self.conn.close()
@@ -328,12 +346,41 @@ class NasRegistry:
                     "INSERT OR IGNORE INTO owners(owner_code, label, default_nas_share, active, updated_at) VALUES (?,?,?,1,?)",
                     (code, label, share, ts),
                 )
+                if share:
+                    # Backfill empty default_nas_share on upgraded registries without overwriting user edits.
+                    self.conn.execute(
+                        "UPDATE owners SET default_nas_share=?, updated_at=? WHERE owner_code=? AND default_nas_share=''",
+                        (share, ts, code),
+                    )
             for catid, ow, sc, label, folder, cloud_ok in STARTER_CATIDS:
                 self.conn.execute(
                     "INSERT OR IGNORE INTO catids(catid, owner_code, scope_code, label, default_nas_folder, default_cloud_b_allowed, active, updated_at) "
                     "VALUES (?,?,?,?,?,?,1,?)",
                     (catid, ow, sc, label, folder, cloud_ok, ts),
                 )
+                if folder:
+                    # Backfill empty default_nas_folder on upgraded registries without overwriting user edits.
+                    self.conn.execute(
+                        "UPDATE catids SET default_nas_folder=?, updated_at=? WHERE catid=? AND default_nas_folder=''",
+                        (folder, ts, catid),
+                    )
+            # Ensure sensitive scopes never remain cloud-enabled on existing starter rows or items.
+            for sc in SENSITIVE_SCOPES:
+                self.conn.execute(
+                    "UPDATE catids SET default_cloud_b_allowed=0, updated_at=? WHERE (scope_code=? OR scope_code LIKE 'TAX-%') AND default_cloud_b_allowed=1",
+                    (ts, sc),
+                )
+            self.conn.execute(
+                """
+                UPDATE items SET cloud_b_allowed=0
+                WHERE cloud_b_allowed=1 AND EXISTS (
+                    SELECT 1 FROM item_catids ic
+                    JOIN catids c ON c.catid = ic.catid
+                    WHERE ic.nasid = items.nasid
+                      AND (c.scope_code IN ('MED','BEN','LGL','FIN','OPRA') OR c.scope_code LIKE 'TAX-%')
+                )
+                """
+            )
 
     # --- Editable Owner & CATID Admin Interface (#6) ---
     def upsert_owner(self, owner_code: str, label: str, default_nas_share: str = "", active: bool = True) -> dict[str, Any]:
@@ -451,8 +498,8 @@ class NasRegistry:
                 sidecar_path = str(sc_file)
             self.conn.execute(
                 "INSERT INTO items(nasid, biz_uid, file_type, sha256, original_filename, nas_share, nas_rel_path, "
-                "managed_copy_path, byte_size, tax_year, filing_date, cloud_b_allowed, backup_b2_encrypted, sidecar_path, created_at) "
-                "VALUES (?,?,?,?,?,?,?,NULL,?,?,?,?,1,?,?)",
+                "managed_copy_path, byte_size, tax_year, filing_date, cloud_b_allowed, backup_b2_required, backup_b2_encrypted, sidecar_path, created_at) "
+                "VALUES (?,?,?,?,?,?,?,NULL,?,?,?,?,1,0,?,?)",
                 (nasid, uid, ft, sha256, src.name, nas_share, nas_rel_path, byte_size, tax_year, filing_date, int(cloud_ok), sidecar_path, ts),
             )
             for idx, cid in enumerate(cleaned_cats):
@@ -478,6 +525,17 @@ class NasRegistry:
             (src.parent / f"{src.name}.air.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8", newline="\n")
         return self.lookup(nasid)[0]
 
+    def _recompute_cloud_allowed(self, nasid: str) -> bool:
+        rows = self.conn.execute(
+            "SELECT c.scope_code, c.default_cloud_b_allowed FROM item_catids ic "
+            "JOIN catids c ON c.catid = ic.catid WHERE ic.nasid=?",
+            (nasid,),
+        ).fetchall()
+        cloud_ok = bool(rows) and all(bool(r["default_cloud_b_allowed"]) for r in rows)
+        if any(is_sensitive_scope(r["scope_code"]) for r in rows):
+            cloud_ok = False
+        return cloud_ok
+
     def attach_catid(self, nasid: str, catid: str, *, assigned_by: str = "kevin") -> dict[str, Any]:
         nid = nasid.strip().upper()
         cid = catid.strip().upper()
@@ -490,6 +548,17 @@ class NasRegistry:
                 "INSERT OR IGNORE INTO item_catids(nasid, catid, is_primary, assigned_by, assigned_at) VALUES (?,?,0,?,?)",
                 (nid, cid, assigned_by, _now_iso()),
             )
+            cloud_ok = self._recompute_cloud_allowed(nid)
+            self.conn.execute("UPDATE items SET cloud_b_allowed=? WHERE nasid=?", (int(cloud_ok), nid))
+        return self.lookup(nid)[0]
+
+    def mark_backup_verified(self, nasid: str, verified: bool = True) -> dict[str, Any]:
+        """Set `backup_b2_encrypted` ONLY after a verified encrypted restic/B2 snapshot."""
+        nid = nasid.strip().upper()
+        with self.conn:
+            cur = self.conn.execute("UPDATE items SET backup_b2_encrypted=? WHERE nasid=?", (int(bool(verified)), nid))
+            if cur.rowcount == 0:
+                raise ValueError(f"Unknown NASID: {nasid!r}")
         return self.lookup(nid)[0]
 
     def lookup(self, query: str) -> list[dict[str, Any]]:
@@ -521,9 +590,10 @@ class NasRegistry:
                     "SELECT catid FROM item_catids WHERE nasid=? ORDER BY is_primary DESC, catid", (item["nasid"],)
                 ).fetchall()
             ]
-            item["cloud_b_allowed"] = bool(item["cloud_b_allowed"])
+            item["cloud_b_allowed"] = self._recompute_cloud_allowed(item["nasid"])
             item["cloud_ai_allowed"] = item["cloud_b_allowed"]
-            item["backup_b2_encrypted"] = bool(item.get("backup_b2_encrypted", 1))
+            item["backup_b2_required"] = bool(item.get("backup_b2_required", 1))
+            item["backup_b2_encrypted"] = bool(item.get("backup_b2_encrypted", 0))
             out.append(item)
         return out
 
@@ -578,8 +648,34 @@ def create_managed_copy_file(reg: "NasRegistry", nasid: str, source_path: Path, 
         dst.unlink(missing_ok=True)
         raise RuntimeError("Managed copy SHA-256 readback mismatch; copy removed.")
     with reg.conn:
-        reg.conn.execute("UPDATE items SET managed_copy_path=? WHERE nasid=?", (str(dst), item["nasid"]))
+        reg.conn.execute("UPDATE items SET managed_copy_path=? WHERE nasid=?", (str(dst.resolve()), item["nasid"]))
     return reg.lookup(item["nasid"])[0]
+
+
+def _safe_nas_subpath(entry: str) -> str:
+    raw = (entry or "").strip().replace("\\", "/")
+    if not raw:
+        return ""
+    if raw.startswith("/") or re.match(r"^[A-Za-z]:", raw):
+        raise ValueError(f"Absolute path not allowed in default_nas_folder: {entry!r}")
+    parts = [p for p in raw.split("/") if p and p != "."]
+    if any(p == ".." for p in parts):
+        raise ValueError(f"Path traversal ('..') not allowed in default_nas_folder: {entry!r}")
+    return "/".join(parts)
+
+
+def _write_pointer_exclusive(ptr: Path, payload: bytes) -> bool:
+    """Atomically create `.airlink.json` without following symlinks or overwriting existing paths."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(ptr), flags, 0o644)
+    except FileExistsError:
+        return False
+    try:
+        os.write(fd, payload)
+    finally:
+        os.close(fd)
+    return True
 
 
 def create_secondary_links(
@@ -592,8 +688,8 @@ def create_secondary_links(
     """Decision 5B-Link: place lightweight links in secondary CATID folders -> canonical M2 copy.
 
     Uses relative symlinks where the OS/filesystem permits (Linux/macOS/btrfs, Windows Dev Mode);
-    falls back cleanly to a portable `<M2_name>.airlink.json` pointer on unprivileged Windows,
-    SMB shares, or exFAT drives without duplicating file bytes.
+    falls back cleanly to an exclusive, symlink-safe `<M2_name>.airlink.json` pointer storing a
+    path relative to `nas_root` on unprivileged Windows, cross-drive moves, SMB shares, or exFAT.
     """
     found = reg.lookup(nasid)
     if not found:
@@ -602,49 +698,68 @@ def create_secondary_links(
     m2_str = item.get("managed_copy_path")
     if not m2_str:
         raise ValueError(f"NASID {item['nasid']} has no canonical M2 managed_copy_path yet.")
-    target = Path(m2_str).resolve()
+    root = Path(nas_root).resolve()
+    m2_path = Path(m2_str)
+    target = (m2_path if m2_path.is_absolute() else (root / m2_path)).resolve()
     if not target.is_file():
         raise FileNotFoundError(target)
+    try:
+        canonical_rel = target.relative_to(root).as_posix()
+    except ValueError:
+        canonical_rel = str(target)
     cats = item["catids"]
     if len(cats) <= 1:
         return {"nasid": item["nasid"], "links": [], "count": 0}
-    root = Path(nas_root).resolve()
     links: list[dict[str, str]] = []
     for cid in cats[1:]:
         row = reg.conn.execute("SELECT default_nas_folder FROM catids WHERE catid=?", (cid,)).fetchone()
-        folder = (row["default_nas_folder"] if row else "").strip().strip("/\\")
+        folder = _safe_nas_subpath(row["default_nas_folder"] if row else "")
         if not folder:
             continue
-        sec_dir = root / Path(folder)
+        sec_dir = (root / Path(folder)).resolve()
+        if not sec_dir.is_relative_to(root):
+            raise ValueError(f"Secondary CATID folder escapes NAS root: {folder!r}")
         sec_dir.mkdir(parents=True, exist_ok=True)
         link_name = managed_copy_filename(item["original_filename"], item["nasid"], target_dir=sec_dir, max_path=max_path)
         link_path = sec_dir / link_name
         if link_path.exists() or link_path.is_symlink():
-            links.append({"catid": cid, "path": str(link_path), "method": "existing"})
-            continue
+            if link_path.is_symlink() and link_path.resolve() == target:
+                links.append({"catid": cid, "path": str(link_path), "method": "existing"})
+                continue
+            raise ValueError(f"Existing secondary link path does not resolve to canonical M2 copy: {link_path}")
         try:
             rel_target = os.path.relpath(target, start=sec_dir)
             os.symlink(rel_target, link_path)
             links.append({"catid": cid, "path": str(link_path), "method": "symlink"})
-        except OSError:
+        except FileExistsError:
+            if link_path.is_symlink() and link_path.resolve() == target:
+                links.append({"catid": cid, "path": str(link_path), "method": "existing"})
+            else:
+                raise ValueError(f"Concurrent link creation conflict at {link_path}")
+        except (OSError, ValueError):
             ptr = sec_dir / f"{link_name}.airlink.json"
-            ptr.write_text(
+            body = (
                 json.dumps(
                     {
                         "schema": "air-secondary-link/v1",
                         "nasid": item["nasid"],
                         "primary_catid": cats[0],
                         "secondary_catid": cid,
-                        "canonical_m2_path": str(target),
+                        "canonical_m2_rel_path": canonical_rel,
                         "sha256": item["sha256"],
                     },
                     indent=2,
                 )
-                + "\n",
-                encoding="utf-8",
-                newline="\n",
-            )
-            links.append({"catid": cid, "path": str(ptr), "method": "airlink_json"})
+                + "\n"
+            ).encode("utf-8")
+            created = _write_pointer_exclusive(ptr, body)
+            if not created:
+                if ptr.is_symlink():
+                    raise ValueError(f"Refusing to trust pre-existing symlink at pointer path: {ptr}")
+                existing = json.loads(ptr.read_text(encoding="utf-8"))
+                if existing.get("nasid") != item["nasid"] or existing.get("canonical_m2_rel_path") != canonical_rel:
+                    raise ValueError(f"Existing pointer does not match canonical M2 copy: {ptr}")
+            links.append({"catid": cid, "path": str(ptr), "method": "airlink_json" if created else "existing"})
     return {"nasid": item["nasid"], "links": links, "count": len(links)}
 
 

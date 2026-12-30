@@ -60,7 +60,7 @@ N-{T}-{UUID6}-{SEQ6}-{C}      (Recommended — 19 chars, 100% unambiguous regex)
   - **`KB-TAX-TY25`** / **`BAM-TAX-TY25`** *(explicit `TY` label — e.g., 2025 return filed Apr 2026 or amended 2027 → `TAX-TY25`!)*
   - Multi-year / timeless tax docs (EIN letter, POA) → **`KB-TAX-GEN`** / **`BAM-TAX-GEN`**.
   - Metadata always stores `tax_year`, `filing_date`, and `filing_year` separately so you can query by either!
-- **Sensitivity & Backup Split (Decision 3A, locked `2026-12-29`):** Any file carrying a `MED`, `BEN`, `LGL`, `FIN`, `OPRA`, or `TAX*` `CATID` automatically sets `cloud_b_allowed = false` (`cloud_ai_allowed = false` — blocks **unencrypted external Cloud AI / public R2** only). **ALL durable files default to `backup_b2_encrypted = true`** (client-side encrypted `restic` → Backblaze B2 with **`60-day` object lock**).
+- **Sensitivity & Backup Split (Decision 3A, locked `2026-12-29`):** Any file carrying a `MED`, `BEN`, `LGL`, `FIN`, `OPRA`, or `TAX*` `CATID` automatically sets `cloud_b_allowed = false` (`cloud_ai_allowed = false` — blocks **unencrypted external Cloud AI / public R2** only). **ALL durable files default to `backup_b2_required = true`** (client-side encrypted `restic` → Backblaze B2 with **`60-day` object lock**); **`backup_b2_encrypted`** flips `true` **only** after snapshot verification via `mark_backup_verified()`.
 
 ---
 

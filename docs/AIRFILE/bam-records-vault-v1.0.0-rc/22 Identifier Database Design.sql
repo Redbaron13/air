@@ -179,6 +179,9 @@ CREATE TABLE ids.file_location (
     status          text NOT NULL DEFAULT 'present' CHECK (status IN ('present','missing','retired')),
     UNIQUE (storage, path)
 );
+-- Idempotent upgrade path for pre-existing deployments of biz.item
+ALTER TABLE biz.item ADD COLUMN IF NOT EXISTS backup_b2_required boolean NOT NULL DEFAULT true;
+ALTER TABLE biz.item ADD COLUMN IF NOT EXISTS backup_b2_encrypted boolean NOT NULL DEFAULT false;
 
 -- =============================================================================
 -- 6. MASTER IDENTIFIER TABLE (with sensitivity, environment, core immutability & composite FK)
@@ -673,13 +676,17 @@ CREATE TABLE biz.item (
     tax_year          smallint,
     filing_date       date,
     cloud_b_allowed     boolean NOT NULL DEFAULT false,  -- External Cloud AI / public R2 ONLY (NOT B2 backup)
-    backup_b2_encrypted boolean NOT NULL DEFAULT true,   -- Client-side encrypted restic -> B2 (60-day object lock)
+    backup_b2_required  boolean NOT NULL DEFAULT true,   -- Policy: ALL durable files require encrypted restic -> B2 (60d lock)
+    backup_b2_encrypted boolean NOT NULL DEFAULT false,  -- Status: true ONLY after verified encrypted B2 snapshot
     bytes               bigint CHECK (bytes > 0),
     mime_type         text,
     inventory_state   text NOT NULL DEFAULT 'inventoried',
     created_at        timestamptz NOT NULL DEFAULT now(),
     UNIQUE (storage, path)
 );
+-- Idempotent upgrade path for pre-existing deployments of biz.item
+ALTER TABLE biz.item ADD COLUMN IF NOT EXISTS backup_b2_required boolean NOT NULL DEFAULT true;
+ALTER TABLE biz.item ADD COLUMN IF NOT EXISTS backup_b2_encrypted boolean NOT NULL DEFAULT false;
 CREATE TABLE biz.item_catid (
     biz_uid         uuid NOT NULL REFERENCES biz.item(biz_uid),
     catid           text NOT NULL REFERENCES biz.catid(catid),
@@ -838,7 +845,7 @@ REVOKE ALL ON SCHEMA ids, priv, biz, opra, expired, sync FROM PUBLIC;
 CREATE VIEW biz.item_lookup AS
     SELECT i.nasid, i.biz_uid, i.file_type, i.sha256, i.original_filename,
            i.storage, i.path, i.managed_copy_path, i.tax_year, i.filing_date,
-           i.cloud_b_allowed, i.backup_b2_encrypted, i.inventory_state,
+           i.cloud_b_allowed, i.backup_b2_required, i.backup_b2_encrypted, i.inventory_state,
            COALESCE(array_agg(ic.catid ORDER BY ic.is_primary DESC, ic.catid) FILTER (WHERE ic.catid IS NOT NULL), '{}') AS catids
     FROM biz.item i
     LEFT JOIN biz.item_catid ic ON ic.biz_uid = i.biz_uid

@@ -94,7 +94,10 @@ class TestNasidAndCatid(unittest.TestCase):
                 self.assertEqual(item["catids"], ["SHU-FIN", "KB-TAX-TY25"])
                 self.assertFalse(item["cloud_b_allowed"])  # FIN + TAX-TY25 block external Cloud AI / public R2
                 self.assertFalse(item["cloud_ai_allowed"])
-                self.assertTrue(item["backup_b2_encrypted"])  # ALL durable files still backed up encrypted to B2!
+                self.assertTrue(item["backup_b2_required"])  # Policy: ALL durable files require encrypted B2 backup
+                self.assertFalse(item["backup_b2_encrypted"])  # Status: false until snapshot is verified!
+                verified = reg.mark_backup_verified(item["nasid"], True)
+                self.assertTrue(verified["backup_b2_encrypted"])
                 self.assertTrue(pdf.exists())  # M1 keeps original filename untouched
                 sidecar = root / "SHU-Tuition-Receipt-2025.pdf.air.json"
                 self.assertTrue(sidecar.is_file())
@@ -134,8 +137,33 @@ class TestNasidAndCatid(unittest.TestCase):
                 sec = nasid.create_secondary_links(reg, item["nasid"], root / "nas_root")
                 self.assertEqual(sec["count"], 1)
                 self.assertEqual(sec["links"][0]["catid"], "KB-TAX-TY25")
-                self.assertIn(sec["links"][0]["method"], {"symlink", "airlink_json"})
-                self.assertTrue(Path(sec["links"][0]["path"]).exists() or Path(sec["links"][0]["path"]).is_symlink())
+                link_info = sec["links"][0]
+                self.assertIn(link_info["method"], {"symlink", "airlink_json"})
+                lp = Path(link_info["path"])
+                if link_info["method"] == "symlink":
+                    self.assertEqual(lp.resolve(), Path(m2["managed_copy_path"]).resolve())
+                else:
+                    ptr_data = json.loads(lp.read_text(encoding="utf-8"))
+                    self.assertEqual(ptr_data["nasid"], item["nasid"])
+                    self.assertEqual(ptr_data["sha256"], item["sha256"])
+                    self.assertEqual(
+                        (root / "nas_root" / ptr_data["canonical_m2_rel_path"]).resolve(),
+                        Path(m2["managed_copy_path"]).resolve(),
+                    )
+
+                # FIN-only regression test: even if a FIN CATID requests cloud_b_allowed=True,
+                # SENSITIVE_SCOPES forces false on BOTH register_original() and attach_catid().
+                reg.upsert_catid("BAM", "FIN", "BAM Fin", default_cloud_b_allowed=True)
+                fin_f = root / "statement.pdf"
+                fin_f.write_bytes(b"%PDF-1.4 fin-only")
+                fin_item = reg.register_original(fin_f, nas_share="B_BAM", nas_rel_path="Finance/statement.pdf", catids=["BAM-FIN"])
+                self.assertFalse(fin_item["cloud_b_allowed"])
+                mkt_f = root / "promo.pdf"
+                mkt_f.write_bytes(b"%PDF-1.4 promo")
+                mkt_item = reg.register_original(mkt_f, nas_share="B_BAM", nas_rel_path="Marketing/promo.pdf", catids=["BAM-MKT"])
+                self.assertTrue(mkt_item["cloud_b_allowed"])
+                retagged = reg.attach_catid(mkt_item["nasid"], "BAM-FIN")
+                self.assertFalse(retagged["cloud_b_allowed"])
 
                 # write_os_metadata never mutates file bytes / SHA-256
                 before = pdf.read_bytes()
@@ -243,6 +271,10 @@ class TestNasidAndCatid(unittest.TestCase):
                 reg.close()
             with self.assertRaises(ValueError):
                 scaffold_nas_folders.collect_folders(root / "bad.sqlite")
+            # Path traversal and absolute paths rejected
+            for bad_path in ("../escape", "K_Personal/../../R_OPRA/secret", "/etc/passwd"):
+                with self.assertRaises(ValueError):
+                    scaffold_nas_folders.scaffold(root, [bad_path], apply=False)
 
 
 if __name__ == "__main__":

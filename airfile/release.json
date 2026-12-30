@@ -27,7 +27,7 @@
     "airfile/managed.py": "a8b5997545093a4938c5e5f9102051c4bce20e22474e72f86399214ee143b3da",
     "airfile/media_bridge.py": "d81a78e5c483d78a23dd16d657855a52ad5df0a7c0aa6812ecb33834a1d950a1",
     "airfile/media_ids.py": "9e28ae97303cf7e79e42175809e7bf3ea9a7b3098f9960f64d888404c84ba4af",
-    "airfile/nasid.py": "297ffa598feceac39a8e12ff004ae040dcb54773c1460ef11c07449c22bbe715",
+    "airfile/nasid.py": "1005c8a92a16eb94fa71dcd41f865bf099248399b0acdd7987821bbc98e4d5ff",
     "airfile/opra_calendar.py": "4fa335bbc94f2465cf8faf17da2a45e017b6a414dc61b4789889ce71f6019313",
     "airfile/opra_console.py": "6a154a441acfc8858ab57c01b9ad7ac6b7f529aeaf5138efb6d5d9ba7753e71a",
     "airfile/paperless.py": "09dfc2e7a79d43249539ee349797311a1be325a586118217dd17597b9ebc1d29",
@@ -110,6 +110,6 @@
     "src/store.ts": "8b16ea9f28d5ccbdc5261524679558f55228a4d41470df1de8bb3c9ac0c0a1e6",
     "tools/catid_admin.py": "516a4fbdcf0925cadad2186fbf6a4840c2a185e072c6e2ff2cc2168b83d6e9c4",
     "tools/readonly_dashboard.py": "5136d92cb7ff8f998bfec9b594c0253b6b7af3ccc96858b6552520c8f6405069",
-    "tools/scaffold_nas_folders.py": "1bbfd1ba8e4e2c65683baae29cb8213cd4a8ca286edfe8ebfb9851afb216ea8c"
+    "tools/scaffold_nas_folders.py": "75da4b04de22786d890f5d0f6b2b858efaaccb6c0034ad52e930d154909e7423"
   }
 }
