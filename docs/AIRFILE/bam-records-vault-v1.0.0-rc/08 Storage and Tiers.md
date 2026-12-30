@@ -37,6 +37,7 @@ One NAS, RAID 1, 2 x 16 TB. Volume 1 is ext4, 2.88 TiB, no snapshots. Volume 2 i
 | `K_Personal/_cloud/onedrive-personal/` | 2 | OneDrive personal | Fixed |
 | `B_BAM/_cloud/onedrive-business/` | 2 | OneDrive for Business [K] | Fixed |
 | `E_Education/_cloud/onedrive-shu/` | 2 | Seton Hall OneDrive, attempt only [K] | Fixed |
+| `V_Ventures/{RBR,WBRB,OPRAHouse,Estate}/` | 2 | Smaller/older ventures (`OPH` strictly separate from `R_OPRA/`) [K] | `CATID` folders |
 
 Full folder trees: [[15 Folder Setup and Automations]].
 

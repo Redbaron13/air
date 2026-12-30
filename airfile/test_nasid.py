@@ -56,9 +56,20 @@ class TestNasidAndCatid(unittest.TestCase):
             root = Path(td)
             reg = nasid.NasRegistry(root / "nas.sqlite")
             try:
-                # Starter owners include RBR & WBRB
-                owner_codes = {o["owner_code"] for o in reg.list_owners()}
-                self.assertTrue({"KB", "BAM", "RBR", "WBRB", "SHU", "OPH", "EST"} <= owner_codes)
+                # Starter owners include RBR, WBRB, RU & EDU; V_Ventures holds RBR/WBRB/OPH/EST
+                owners_by_code = {o["owner_code"]: o for o in reg.list_owners()}
+                self.assertTrue({"KB", "BAM", "RBR", "WBRB", "SHU", "RU", "EDU", "OPH", "EST"} <= set(owners_by_code))
+                self.assertEqual(owners_by_code["RBR"]["default_nas_share"], "V_Ventures")
+                self.assertEqual(owners_by_code["OPH"]["default_nas_share"], "V_Ventures")
+                self.assertEqual(owners_by_code["RU"]["default_nas_share"], "E_Education")
+                self.assertEqual(owners_by_code["EDU"]["default_nas_share"], "E_Education")
+
+                # Canonical default_nas_folder populated (Decision 2A)
+                cats_by_id = {c["catid"]: c for c in reg.list_catids()}
+                self.assertEqual(cats_by_id["KB-TAX-TY25"]["default_nas_folder"], "K_Personal/Taxes/TY25")
+                self.assertEqual(cats_by_id["SHU-FIN"]["default_nas_folder"], "E_Education/SetonHall/Finance")
+                self.assertEqual(cats_by_id["RU-GEN"]["default_nas_folder"], "E_Education/Rutgers/General")
+                self.assertEqual(cats_by_id["OPH-GEN"]["default_nas_folder"], "V_Ventures/OPRAHouse/General")
 
                 # Add course CATID via editable admin API
                 reg.upsert_catid("SHU", "INDL 7550", "Law & Tech Seminar", default_nas_folder="E_Education/SetonHall/INDL7550")
@@ -81,7 +92,12 @@ class TestNasidAndCatid(unittest.TestCase):
                 self.assertTrue(item["nasid"].startswith("N-D-"))
                 self.assertTrue(item["nasid"].endswith("-000001-" + item["nasid"][-1]))
                 self.assertEqual(item["catids"], ["SHU-FIN", "KB-TAX-TY25"])
-                self.assertFalse(item["cloud_b_allowed"])  # TAX-TY25 forces private default
+                self.assertFalse(item["cloud_b_allowed"])  # FIN + TAX-TY25 block external Cloud AI / public R2
+                self.assertFalse(item["cloud_ai_allowed"])
+                self.assertTrue(item["backup_b2_required"])  # Policy: ALL durable files require encrypted B2 backup
+                self.assertFalse(item["backup_b2_encrypted"])  # Status: false until snapshot is verified!
+                verified = reg.mark_backup_verified(item["nasid"], True)
+                self.assertTrue(verified["backup_b2_encrypted"])
                 self.assertTrue(pdf.exists())  # M1 keeps original filename untouched
                 sidecar = root / "SHU-Tuition-Receipt-2025.pdf.air.json"
                 self.assertTrue(sidecar.is_file())
@@ -112,9 +128,42 @@ class TestNasidAndCatid(unittest.TestCase):
                 self.assertLessEqual(len(long_dir) + 1 + len(copy_name), 240)
 
                 # create_managed_copy_file verifies SHA-256 readback & stores managed_copy_path
-                m2 = nasid.create_managed_copy_file(reg, item["nasid"], pdf, root / "managed")
+                m2_dir = root / "nas_root" / "E_Education" / "SetonHall" / "Finance"
+                m2 = nasid.create_managed_copy_file(reg, item["nasid"], pdf, m2_dir)
                 self.assertTrue(m2["managed_copy_path"].endswith(f"__{item['nasid']}.pdf"))
                 self.assertTrue(Path(m2["managed_copy_path"]).is_file())
+
+                # Decision 5B-Link: create lightweight link in secondary CATID folder (KB-TAX-TY25)
+                sec = nasid.create_secondary_links(reg, item["nasid"], root / "nas_root")
+                self.assertEqual(sec["count"], 1)
+                self.assertEqual(sec["links"][0]["catid"], "KB-TAX-TY25")
+                link_info = sec["links"][0]
+                self.assertIn(link_info["method"], {"symlink", "airlink_json"})
+                lp = Path(link_info["path"])
+                if link_info["method"] == "symlink":
+                    self.assertEqual(lp.resolve(), Path(m2["managed_copy_path"]).resolve())
+                else:
+                    ptr_data = json.loads(lp.read_text(encoding="utf-8"))
+                    self.assertEqual(ptr_data["nasid"], item["nasid"])
+                    self.assertEqual(ptr_data["sha256"], item["sha256"])
+                    self.assertEqual(
+                        (root / "nas_root" / ptr_data["canonical_m2_rel_path"]).resolve(),
+                        Path(m2["managed_copy_path"]).resolve(),
+                    )
+
+                # FIN-only regression test: even if a FIN CATID requests cloud_b_allowed=True,
+                # SENSITIVE_SCOPES forces false on BOTH register_original() and attach_catid().
+                reg.upsert_catid("BAM", "FIN", "BAM Fin", default_cloud_b_allowed=True)
+                fin_f = root / "statement.pdf"
+                fin_f.write_bytes(b"%PDF-1.4 fin-only")
+                fin_item = reg.register_original(fin_f, nas_share="B_BAM", nas_rel_path="Finance/statement.pdf", catids=["BAM-FIN"])
+                self.assertFalse(fin_item["cloud_b_allowed"])
+                mkt_f = root / "promo.pdf"
+                mkt_f.write_bytes(b"%PDF-1.4 promo")
+                mkt_item = reg.register_original(mkt_f, nas_share="B_BAM", nas_rel_path="Marketing/promo.pdf", catids=["BAM-MKT"])
+                self.assertTrue(mkt_item["cloud_b_allowed"])
+                retagged = reg.attach_catid(mkt_item["nasid"], "BAM-FIN")
+                self.assertFalse(retagged["cloud_b_allowed"])
 
                 # write_os_metadata never mutates file bytes / SHA-256
                 before = pdf.read_bytes()
@@ -199,6 +248,33 @@ class TestNasidAndCatid(unittest.TestCase):
             finally:
                 srv.shutdown()
                 srv.server_close()
+
+    def test_scaffold_nas_folders_dry_run_and_apply(self) -> None:
+        from tools import scaffold_nas_folders
+        folders = scaffold_nas_folders.collect_folders()
+        self.assertIn("K_Personal/Taxes/TY25", folders)
+        self.assertIn("V_Ventures/OPRAHouse/General", folders)
+        self.assertIn("E_Education/Rutgers/General", folders)
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            dry = scaffold_nas_folders.scaffold(root, folders, apply=False)
+            self.assertEqual(len(dry["planned"]), len(folders))
+            self.assertFalse((root / "K_Personal/Taxes/TY25").exists())
+            applied = scaffold_nas_folders.scaffold(root, folders, apply=True)
+            self.assertEqual(len(applied["created"]), len(folders))
+            self.assertTrue((root / "V_Ventures/WBRB/Projects").is_dir())
+            # Protected share check
+            reg = nasid.NasRegistry(root / "bad.sqlite")
+            try:
+                reg.upsert_catid("KB", "BADTEST", "Bad", default_nas_folder="R_OPRA/Nope")
+            finally:
+                reg.close()
+            with self.assertRaises(ValueError):
+                scaffold_nas_folders.collect_folders(root / "bad.sqlite")
+            # Path traversal and absolute paths rejected
+            for bad_path in ("../escape", "K_Personal/../../R_OPRA/secret", "/etc/passwd"):
+                with self.assertRaises(ValueError):
+                    scaffold_nas_folders.scaffold(root, [bad_path], apply=False)
 
 
 if __name__ == "__main__":

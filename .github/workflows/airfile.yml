@@ -77,6 +77,11 @@ jobs:
               IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='ids.air_record'::regclass AND contype='c' AND pg_get_constraintdef(oid) LIKE '%6759999%') THEN
                 RAISE EXCEPTION 'AIRID seq_val cap 6759999 missing from ids.air_record CHECK';
               END IF;
+              -- Verify backup_b2_required / backup_b2_encrypted split (Decision 3A)
+              IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='biz' AND table_name='item' AND column_name='backup_b2_required')
+                 OR NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='biz' AND table_name='item' AND column_name='backup_b2_encrypted') THEN
+                RAISE EXCEPTION 'Missing biz.item backup_b2_required/backup_b2_encrypted columns';
+              END IF;
               -- Verify NASID & CATID v1.0 tables
               IF to_regclass('biz.owner') IS NULL OR to_regclass('biz.catid') IS NULL OR to_regclass('biz.nasid_counter') IS NULL OR to_regclass('biz.item_catid') IS NULL THEN
                 RAISE EXCEPTION 'Missing biz.* NASID/CATID v1.0 tables';

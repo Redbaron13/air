@@ -46,7 +46,8 @@
 
 ### SOP-08: Backups, Object Lock & 35-Day Restore Freshness
 - **Rule:** Same-box NAS copies (`C_CopyBackups`) and btrfs snapshots are **undo/local protection only**, not backups.
-- **Tiers:** Hourly counter/admin dumps (B1) · Nightly Paperless `document_exporter` (B2, `EMPTY_TRASH_DELAY=90`) · Interim 5 TB Cold drive scoped strictly to Priority Tiers 1–4 (B3; upgrade to ≥16–20 TB recommended) · Nightly encrypted Backblaze B2 with **≥60–90 day object lock** (B4B) · Monthly rotated offsite drive (B4A).
+- **Tiers:** Hourly counter/admin dumps (B1) · Nightly Paperless `document_exporter` (B2, `EMPTY_TRASH_DELAY=90`) · Interim 5 TB Cold drive scoped strictly to Priority Tiers 1–4 (B3; upgrade to ≥16–20 TB recommended) · Nightly **client-side encrypted `restic` → Backblaze B2 with `60-day` object lock** (B4B — locked `2026-12-29`; required for **ALL** durable files via `backup_b2_required = true`, while `backup_b2_encrypted` flips `true` **only** after snapshot verification!) · Monthly rotated offsite drive (B4A).
+- **Backup vs. Cloud AI Distinction (Decision 3A):** `cloud_b_allowed = false` / `cloud_ai_allowed = false` blocks **unencrypted external Cloud AI / public R2** only; it **never** disables encrypted Backblaze B2 disaster backups.
 - **Restore Testing:** Log `V1` (hash chain every run), `V2` (weekly snapshot), `V3` (monthly `restic check --read-data-subset=5%` + 10-file sample + registry SHA-256), `V4` (yearly off-box drill using vaulted keys). Anything untested >35 days is reported **`UNVERIFIED`**.
 - **Post-Restore Rule:** Every restored ID authority starts **`mint_locked = true`** until `reconcile` proves every counter is strictly past `MAX(issued, leased block range_end)`.
 
@@ -55,9 +56,9 @@
 - **Routine Scratch Cleanup:** Permitted after verified copy promotion + backup SHA-256 + recent readback (`ids.restore_verification`). *(Intentional hardening: `airfile/deletion.py` enforces **file-by-file** SHA-256 verification, which is stricter than pack-level readback.)*
 - **Break-Glass Override:** Target policy is human **`bamadmin`** interactive session only (never routine login, never HTTP desk, never bots/service accounts), 3 exact warnings acknowledged in order, exact manifest-bound `BREAK-GLASS <manifest_sha256>` confirmation, logged immutably to `ids.deletion_audit`. *(Aligned: `airfile/deletion.py` sets `HUMAN_ADMIN = "bamadmin"`.)*
 
-### SOP-10: P0 Access & Security Hygiene
+### SOP-10: P0 Access & Security Hygiene *(Decision 9B: partial deferral until after Proxmox audit)*
 - 2FA enabled on `bamadmin`, `KevinBaron`, GitHub, Neon, Backblaze B2, and Cloudflare.
-- Shared `rokbot` admin account split into named accounts (`rex`, `rok`).
+- Shared `rokbot` admin account split into named accounts (`rex`, `rok`) — *deferred until after Proxmox review (risk accepted by Kevin under Decision 9B: shared account entries appear in early audit logs until split; named accounts remain mandatory before minting real ID #1 or any break-glass override)*.
 - `UGREENlink` hardened (UPnP/WebDAV/FTPS/NFS off unless named job requires); Tailscale preferred for daily admin.
 - Secrets live in OS/password vault or runtime env — **never** in git, Obsidian, chat, or writable NAS shares.
 
