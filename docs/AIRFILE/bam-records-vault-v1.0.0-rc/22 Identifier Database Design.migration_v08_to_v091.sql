@@ -1,7 +1,7 @@
 -- =============================================================================
--- Migration Script: BAM Identifier Database v0.8 -> v0.9.1 (PostgreSQL 16/17)
+-- Migration Script: BAM Identifier Database v0.8 -> v0.9.1 (PostgreSQL 17)
 -- =============================================================================
--- Safety: Run FIRST on a local PostgreSQL 16 clone and verify zero constraint violations
+-- Safety: Run FIRST on a local PostgreSQL 17 clone and verify zero constraint violations
 --         before touching any staging or production database.
 -- =============================================================================
 BEGIN;

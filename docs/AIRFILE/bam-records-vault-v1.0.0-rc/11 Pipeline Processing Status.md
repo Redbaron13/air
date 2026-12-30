@@ -18,7 +18,7 @@ Source: repo `Redbaron13/air` README section 8 and `docs/AIRFILE/Pipeline-Audit-
 | --- | --- | --- |
 | AIRFILE core, `bamid` and ledger, barcode scan, private OPRA, Tier A and restic Tier B, deletion gate | LIVE (local pilot) | 44 airfile tests; 5,204-file stress benchmark |
 | AIR offline prep, EXIF, PP IDs, location_id and shoot_code, watermarked WebP, manifest | LIVE (local) | 49 pipeline tests; 240-asset stress test |
-| `R2DatabaseConnection` (R2 SigV4, PostgreSQL 26-table sync, publication receipts) | LIVE against local Postgres 16 and local HTTP SigV4 R2 | Needs live R2 and Neon PostgreSQL credentials (`SELECT version();` to verify live PG version) |
+| `R2DatabaseConnection` (R2 SigV4, PostgreSQL 26-table sync, publication receipts) | LIVE against local Postgres 16 and local HTTP SigV4 R2 | Production target is self-hosted PostgreSQL 17 on bam-core-02 (`SELECT version();` to verify). Neon is no longer the system of record. |
 | `GCSStorage` | READY, needs bucket and token | Awaiting GCP credentials |
 | media-review catalog, `mint-ppid`, vault export | LIVE (local) | 41 tests; 1,000-item stress test |
 | Bun review console (`server.ts`) | PARTIAL / HYBRID | Some panels still read an in-memory demo store; no user auth middleware |

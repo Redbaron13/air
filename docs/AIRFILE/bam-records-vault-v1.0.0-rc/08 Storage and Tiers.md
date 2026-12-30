@@ -26,10 +26,10 @@ One NAS, RAID 1, 2 x 16 TB. Volume 1 is ext4, 2.88 TiB, no snapshots. Volume 2 i
 | `W_WorkDir/Active/<checkout-id>/` | 1 | Active work, checked-out copies | Free [K] |
 | `F_FileShare/Shared/` | 2 | Shared area for people | Free [K] |
 | `paperless/` | 2 | Paperless-ngx (`staging/kevin-drop/`, `staging/scanner-0x/` → `svc-records` → REST API; never raw `consume/`) | Paperless storage paths |
-| `R_OPRA/` | 2 | OPRA repository (`opra.*` in self-hosted PostgreSQL 16 on bam-core-02; `opra.sqlite` superseded as primary) | Automated |
+| `R_OPRA/` | 2 | OPRA repository (`opra.*` in self-hosted PostgreSQL 17 on bam-core-02; `opra.sqlite` superseded as primary) | Automated |
 | `A_Archives/` | 2 | ARC containers and sealed packages | `ARC-YYYY-NNNNN-C` |
 | `T_Transfer/{full-drives, historical-records, historical-archives}` | 2 | Bulk landing, never canonical | `<label>-<date>` |
-| `D_Development/bam-idtool/{state, code}` | 2 | `bamid` / `id_service` support and code (self-hosted PostgreSQL 16 on bam-core-02; HPE backup) | Tool-owned |
+| `D_Development/bam-idtool/{state, code}` | 2 | `bamid` / `id_service` support and code (self-hosted PostgreSQL 17 on bam-core-02; HPE backup) | Tool-owned |
 | `C_CopyBackups/` | 2 | Copies of Volume 1 data, same-box only | Job-owned |
 | `TimeMachine` share | 2 | Mac backups, 2 TB whole share [K] | macOS |
 | `F_FileShare/_cloud/dropbox/` | 2 | Dropbox inbox/outbox | Fixed |
@@ -55,7 +55,7 @@ Full folder trees: [[15 Folder Setup and Automations]].
 ## Cloud publishing and object storage (PR #17)
 
 - Cloudflare R2, S3 or GCS hold **public derivatives only**, under `bam/web/stills/<compiled_id>/<tier>.webp`. Private originals never leave private storage.
-- R2 is object storage, not a database. Metadata goes to **self-hosted PostgreSQL 16 on bam-core-02** (HPE backup; verify with `SELECT version();`). Live credentials are not set.
+- R2 is object storage, not a database. Metadata goes to **self-hosted PostgreSQL 17 on bam-core-02** (HPE backup; verify with `SELECT version();`). Live credentials are not set.
 - PPI v1.3 planned private R2 copies under `pp/{PROJECT}/original/` and web copies under `pp/{PROJECT}/web/`. Not set up.
 
 ## Cloud inboxes

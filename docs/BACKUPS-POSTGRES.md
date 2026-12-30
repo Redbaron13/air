@@ -1,6 +1,8 @@
 # PostgreSQL backups to Backblaze B2
 
-Self-hosted PostgreSQL 16 on bam-core-02 is the AIR system of record. Encrypted off-site backups go to Backblaze B2. This note contains no secrets, IP addresses, or serial numbers.
+Self-hosted PostgreSQL 17 on bam-core-02 (`air-db`) is the AIR system of record. Encrypted off-site backups go to Backblaze B2. This note contains no secrets, IP addresses, or serial numbers.
+
+Do **not** point pgBackRest at the pre-existing unidentified Compose project `postgres` or volume `postgres_postgres_data`. Leave that project untouched until Kevin decides its fate. pgBackRest covers `air-db` and volume `air_db_data` only.
 
 ## Tool choice: pgBackRest
 
@@ -18,23 +20,25 @@ Templates: `config/pgbackrest/pgbackrest.conf.example`. Fill bucket, key, and ci
 
 ## Continuous WAL archiving
 
-On the primary:
+On `air-db`:
 
 ```
 wal_level = replica
 archive_mode = on
-archive_command = 'pgbackrest --stanza=bam-registry archive-push %p'
+archive_command = 'pgbackrest --stanza=air-db archive-push %p'
 ```
 
 Create the stanza, take a full backup, then confirm WAL push:
 
 ```
-sudo -u postgres pgbackrest --stanza=bam-registry stanza-create
-sudo -u postgres pgbackrest --stanza=bam-registry check
-sudo -u postgres pgbackrest --stanza=bam-registry backup --type=full
+pgbackrest --stanza=air-db stanza-create
+pgbackrest --stanza=air-db check
+pgbackrest --stanza=air-db backup --type=full
 ```
 
 The HPE server is the backup host for AIR. Database backup copies still go off-site to B2 so a site loss does not take the only recoverable copy.
+
+Rex sets up swap, `air-db`, and pgBackRest after merge, then runs the restore test before any ID is minted.
 
 ## Retention
 
@@ -52,7 +56,7 @@ Disaster B object lock of at least 60–90 days for file backups is unchanged. b
 
 ```
 python3 tools/pg_restore_test.py --record /var/lib/air/restore-test.json
-python3 tools/pg_restore_test.py --live --stanza bam-registry --record /var/lib/air/restore-test.json
+python3 tools/pg_restore_test.py --live --stanza air-db --record /var/lib/air/restore-test.json
 ```
 
 The script writes a JSON marker with `status` and `tested_at`. Point the ID service at that file:

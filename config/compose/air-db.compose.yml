@@ -1,0 +1,32 @@
+# AIR database on bam-core-02. postgres:17, own volume, no public bind.
+# Secrets live in env_file under /opt/bam/secrets/. Do not put passwords here.
+# Do not reuse or remove the pre-existing Compose project `postgres`
+# (volume `postgres_postgres_data`). Kevin decides that project's fate later.
+#
+# Bind only loopback and the Tailscale address from the env file.
+# Never publish 0.0.0.0 or a public interface.
+
+name: air-db
+
+services:
+  air-db:
+    image: postgres:17
+    container_name: air-db
+    restart: unless-stopped
+    env_file:
+      - /opt/bam/secrets/air-db.env
+    ports:
+      - "127.0.0.1:${AIR_DB_HOST_PORT:-5432}:5432"
+      - "${AIR_DB_TAILSCALE_ADDR}:${AIR_DB_HOST_PORT:-5432}:5432"
+    volumes:
+      - air_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+volumes:
+  air_db_data:
+    name: air_db_data

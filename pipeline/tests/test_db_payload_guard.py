@@ -94,6 +94,37 @@ class DbPayloadGuardTests(unittest.TestCase):
             self.assertEqual(asset["staging_path"], "staging/roof.jpg")
             self.assertEqual(audit_payload(cleaned), [])
 
+    def test_opra_custodian_name_is_out_of_scope(self):
+        payload = {
+            "opra.request": [
+                {
+                    "orq": "ORQ-26-0001-J",
+                    "custodian_name": "Jane Custodian",
+                    "agency_contact_name": "Alex Agency",
+                }
+            ]
+        }
+        self.assertEqual(audit_payload(payload), [])
+        assert_safe_for_postgres(payload)
+        cleaned = sanitize_payload(payload)
+        self.assertEqual(cleaned["opra.request"][0]["custodian_name"], "Jane Custodian")
+
+    def test_priv_place_geo_gps_is_out_of_scope(self):
+        payload = {
+            "priv.place_geo": [
+                {"place_code": "K4P2", "latitude": 40.123, "longitude": -74.456}
+            ]
+        }
+        self.assertEqual(audit_payload(payload), [])
+        assert_safe_for_postgres(payload)
+        cleaned = sanitize_payload(payload)
+        self.assertEqual(cleaned["priv.place_geo"][0]["latitude"], 40.123)
+
+    def test_biz_client_name_is_out_of_scope(self):
+        payload = {"biz.item": [{"client_name": "Harbor Client LLC", "nasid": "N-D-A7C3E1-000001-A"}]}
+        self.assertEqual(audit_payload(payload), [])
+        assert_safe_for_postgres(payload)
+
     def test_snapshot_from_journal_is_safe_for_postgres(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

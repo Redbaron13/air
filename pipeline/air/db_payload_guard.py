@@ -1,13 +1,52 @@
-"""Reject payloads that must never reach the Postgres DB host.
+"""Reject media-sync payloads that must never reach the Postgres DB host.
 
-Allowed: NAS-relative paths such as G_OriginalMedia/BAM/...
-Refused: original media bytes, thumbnails, base64 blobs, absolute or
-machine-local paths, GPS, XMP, camera serials, OneDrive IDs, personal names.
+Scope: this guard applies only to the media tables written by
+``pipeline/air/sync.py``. It must NOT be applied to ``opra.*``
+(custodian/agency contact names), ``biz.*`` (client names), or
+``priv.place_geo`` (GPS by design). Tables outside the media allowlist
+are out of scope and are a no-op: they are not inspected or rewritten.
+
+Allowed on media tables: NAS-relative paths such as G_OriginalMedia/BAM/...
+Refused on media tables: original media bytes, thumbnails, base64 blobs,
+absolute or machine-local paths, GPS, XMP, camera serials, OneDrive IDs,
+personal names.
 """
 from __future__ import annotations
 
 import re
 from pathlib import PurePosixPath, PureWindowsPath
+
+# Media tables written by pipeline/air/sync.py. Other schemas are out of scope.
+MEDIA_SYNC_TABLES = frozenset(
+    {
+        "assets",
+        "filename_history",
+        "duplicates",
+        "keyframes",
+        "tag_definitions",
+        "tag_assignments",
+        "tag_overrides",
+        "tag_proposals",
+        "ai_passes",
+        "locations",
+        "before_after_candidates",
+        "before_after_members",
+        "similar_shot_groups",
+        "similar_shot_members",
+        "overlap_links",
+        "overlap_members",
+        "model_view_sets",
+        "model_view_members",
+        "asset_copies",
+        "public_copy_approvals",
+        "place_shoots",
+        "place_audit",
+        "case_studies",
+        "publication_records",
+        "identifier_registry",
+        "asset_relations",
+    }
+)
 
 NAS_SHARE_PREFIXES = (
     "G_OriginalMedia/",
@@ -173,12 +212,22 @@ def _check_scalar(key: str, value, *, table: str) -> None:
             _refuse(f"{table}.{key} contains a OneDrive ID")
 
 
+def in_media_sync_scope(table: str) -> bool:
+    """True when the table is written by pipeline/air/sync.py."""
+    return str(table) in MEDIA_SYNC_TABLES
+
+
 def audit_payload(payload: dict) -> list[str]:
-    """Return human-readable findings. Empty list means the payload is allowed."""
+    """Return human-readable findings. Empty list means the payload is allowed.
+
+    Tables outside MEDIA_SYNC_TABLES are out of scope and produce no findings.
+    """
     findings = []
     if not isinstance(payload, dict):
         return ["payload is not a table map"]
     for table, rows in payload.items():
+        if not in_media_sync_scope(table):
+            continue
         if not isinstance(rows, list):
             findings.append(f"{table} is not a row list")
             continue
@@ -227,6 +276,9 @@ def sanitize_payload(payload: dict, *, library_root: str | None = None) -> dict:
     """Return a copy safe to send to Postgres. GPS is nulled; paths rewritten or refused."""
     cleaned: dict = {}
     for table, rows in payload.items():
+        if not in_media_sync_scope(table):
+            cleaned[table] = rows
+            continue
         out_rows = []
         for row in rows:
             item = dict(row)

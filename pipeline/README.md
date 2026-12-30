@@ -116,7 +116,7 @@ Describe, reason, and validate each receive that one still, keyframe, or model v
 
 ## Local Postgres
 
-`docker-compose.yml` starts Postgres 16 and Redis 7 only. Postgres is published on `127.0.0.1:5432` and Redis on `127.0.0.1:6379`. A fresh volume runs `pipeline/sql/init_schema.sql`. This compose file does not run the review console. Compose names the project after the directory, so each checkout has its own Postgres and Redis volumes.
+`docker-compose.yml` starts Postgres 17 and Redis 7 only. Postgres is published on `127.0.0.1:5432` and Redis on `127.0.0.1:6379`. A fresh volume runs `pipeline/sql/init_schema.sql`. This compose file does not run the review console. Compose names the project after the directory, so each checkout has its own Postgres and Redis volumes.
 
 ```sh
 docker compose -f docker-compose.yml up -d

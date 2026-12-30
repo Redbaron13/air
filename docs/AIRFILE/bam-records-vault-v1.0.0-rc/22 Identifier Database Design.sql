@@ -1,10 +1,10 @@
 -- =============================================================================
--- BAM Identifier Database — Production-Ready Schema v0.9.1 (PostgreSQL 16/17)
+-- BAM Identifier Database — Production-Ready Schema v0.9.1 (PostgreSQL 17)
 -- =============================================================================
 -- Status: Revised v0.9.1 (addresses every reproducible v0.8 defect, missing table,
 --         RBAC grant, concurrency race, privacy leak, and Lightroom sidecar gap).
 -- Requires: PostgreSQL 15+ (uses NULLS NOT DISTINCT) and btree_gist extension.
---           Verify the self-hosted PostgreSQL 16 server on bam-core-02 via `SELECT version();`
+--           Verify the self-hosted PostgreSQL 17 server on bam-core-02 via `SELECT version();`
 --           before applying (v0.8 doc typo referenced "Postgres 19"). HPE is the backup host.
 -- Training isolation: Deploy `training` / `test` into a SEPARATE database
 --           on the same host class — never share production counters. The

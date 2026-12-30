@@ -1,6 +1,8 @@
-# pgBackRest template for self-hosted PostgreSQL 16 on bam-core-02.
-# Copy to /etc/pgbackrest/pgbackrest.conf and fill secrets from the vault.
-# No live keys, bucket names with credentials, host IPs, or serials belong here.
+# pgBackRest template for air-db (PostgreSQL 17) on bam-core-02.
+# Point this stanza at air-db only. Do not back up the unidentified Compose
+# project `postgres` or volume `postgres_postgres_data`.
+# Copy to the host and fill secrets from the vault.
+# No live keys, host IPs, or serials belong here.
 
 [global]
 repo1-type=s3
@@ -27,12 +29,7 @@ log-level-file=detail
 # repo1-retention-full-type=time
 # Proposed yearly archive prefix (not active): repo1-path=/air/pgbackrest-yearly
 
-[bam-registry]
-pg1-path=/var/lib/postgresql/16/main
+[air-db]
+pg1-path=/var/lib/postgresql/data
 pg1-port=5432
-pg1-user=postgres
-
-[bam-pipeline]
-pg1-path=/var/lib/postgresql/16/pipeline
-pg1-port=5433
-pg1-user=postgres
+pg1-user=air_db

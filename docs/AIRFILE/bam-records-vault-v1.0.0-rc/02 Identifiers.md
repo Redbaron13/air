@@ -200,7 +200,7 @@ ISO 7064 Mod 37,36 catches 100% of single-character substitutions and ~99.84% (`
 - **Minted by:** `bamid mint --kind opra-record`, auto on drop into `R_OPRA/OPRARepositoryIntake/`.
 - **Dec 2 spec:** one per file received *(superseded)*.
 - **Dec 11 Option B [V] & N2 [K, Dec 21]:** one per received production (ORQ plus delivery). Two productions of the same bytes get two OPRs and one content row. Replaying a closed production mints nothing.
-- **Stored:** `R_OPRA/records/<ORQ>/`; OPRA schema `opra.*` in **self-hosted PostgreSQL 16 on bam-core-02** (HPE backup; `R_OPRA/_admin/opra.sqlite` superseded as primary).
+- **Stored:** `R_OPRA/records/<ORQ>/`; OPRA schema `opra.*` in **self-hosted PostgreSQL 17 on bam-core-02** (HPE backup; `R_OPRA/_admin/opra.sqlite` superseded as primary).
 
 ### 3.11 ARC (archives) [K]
 - **Format:** `ARC-YYYY-NNNNN-C`. One per-year counter `archive_seq_<YYYY>` (99,999) shared by media and records.

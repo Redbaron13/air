@@ -19,7 +19,7 @@ Back to [[00 Start Here]]. Related: [[02 Identifiers]], [[09 Automated ID and Fi
 > - **Privacy & RBAC enforced:** `priv.place_geo` and `opra.*` isolated from `id_reader`; real `GRANT`/`REVOKE` roles (`id_service`, `id_sync`, `id_reader`, `myra_owner`, `opra_reader`, `bam_admin`); `sensitivity`, `cloud_b_allowed`, and `environment` columns added; `ids.audit_log` hash chain computed via trigger with advisory lock.
 > - **Document dual-hash tracking:** `ids.document_version` tracks both original bytes (`sha256`) and OCR'd PDF/A bytes (`pdfa_sha256`, Paperless `archive_checksum`) across the 18-status `CHECK` enum.
 > - **Atomic overlap prevention:** `sync.sequence_block` uses `EXCLUDE USING gist` instead of a race-prone trigger.
-> - **SQLite offline mirror parity caveats:** SQLite lacks PostgreSQL schemas, persistent regex `~`, `timestamptz`, DB RBAC (`GRANT`/`REVOKE`), `pgcrypto` advisory-locked hash chains, `NULLS NOT DISTINCT` (on older builds), and `EXCLUDE USING gist`. Use `ids_*` / `sync_*` table prefixes in local SQLite and treat self-hosted PostgreSQL 16 on bam-core-02 as the sole authoritative validator and issuer (HPE backup).
+> - **SQLite offline mirror parity caveats:** SQLite lacks PostgreSQL schemas, persistent regex `~`, `timestamptz`, DB RBAC (`GRANT`/`REVOKE`), `pgcrypto` advisory-locked hash chains, `NULLS NOT DISTINCT` (on older builds), and `EXCLUDE USING gist`. Use `ids_*` / `sync_*` table prefixes in local SQLite and treat self-hosted PostgreSQL 17 on bam-core-02 as the sole authoritative validator and issuer (HPE backup).
 
 ## 1. What you asked (Dec 21, 2:08 AM ET) [K]
 
@@ -42,7 +42,7 @@ Back to [[00 Start Here]]. Related: [[02 Identifiers]], [[09 Automated ID and Fi
  +---------------------------+     +----------+----------+
                                               | only writer role
                                               v
-                                   Primary: Postgres 16 on bam-core-02 (HPE backup)
+                                   Primary: Postgres 17 on bam-core-02 (HPE backup)
                                    schemas: ids, priv, biz, opra, expired, sync
                                               |
                                    nightly dumps -> disaster B, NAS, local exports
@@ -68,7 +68,7 @@ Rules carried over:
 
 ## 4. Tables and how they cover each ID family (all 53 tables)
 
-The full SQL is in [[22 Identifier Database Design.sql]] (same folder; open it as a file). It defines **53 tables across 6 schemas** (`ids`: 37, `priv`: 1, `opra`: 2, `biz`: 6, `expired`: 1, `sync`: 6) and requires PostgreSQL 15+ (`NULLS NOT DISTINCT`), `btree_gist`, and `pgcrypto`. It was loaded into a local PostgreSQL 16 test database on the box with no errors [V]. Constraint tests behaved as intended [V]: a second active format for one family was refused; a lowercase location code `K4p2` was refused; `DELETE` on `ids.identifier` and `ids.audit_log` was refused; overlapping sequence blocks were refused; the lookup view found both a current PPID and a legacy alias.
+The full SQL is in [[22 Identifier Database Design.sql]] (same folder; open it as a file). It defines **53 tables across 6 schemas** (`ids`: 37, `priv`: 1, `opra`: 2, `biz`: 6, `expired`: 1, `sync`: 6) and requires PostgreSQL 15+ (`NULLS NOT DISTINCT`), `btree_gist`, and `pgcrypto`. It was loaded into a local PostgreSQL 16 test database on the box with no errors [V]. Production and CI now use PostgreSQL 17; the schema still requires PostgreSQL 15+. Constraint tests behaved as intended [V]: a second active format for one family was refused; a lowercase location code `K4p2` was refused; `DELETE` on `ids.identifier` and `ids.audit_log` was refused; overlapping sequence blocks were refused; the lookup view found both a current PPID and a legacy alias.
 
 | ID family / concern | Table(s) | Key columns and rules |
 | --- | --- | --- |
@@ -118,11 +118,11 @@ The full SQL is in [[22 Identifier Database Design.sql]] (same folder; open it a
 - UUIDv7 families (IntakeTag, `run_id`, internal row keys) need no counter and can be made anywhere.
 - After any restore, minting stays locked (`mint_locked = true`) until every counter is verified past the highest issued ID [K].
 
-## 5. Primary database: self-hosted PostgreSQL 16 on bam-core-02
+## 5. Primary database: self-hosted PostgreSQL 17 on bam-core-02
 
 **Decided [K, 2026-12-30]:** self-hosted Postgres on the Hetzner server bam-core-02 is the PRIMARY home for the AIR database, the ID service, and AIR itself. The HPE server is the backup. Neon is no longer the system of record for AIR. See [[14 Decision Log]].
 
-- Engine: PostgreSQL 16. Verify with `SELECT version();` before applying `22 Identifier Database Design.sql`.
+- Engine: PostgreSQL 17. Verify with `SELECT version();` before applying `22 Identifier Database Design.sql`.
 - Connection: a standard `postgresql://` URL from the environment (`DATABASE_URL_BAM_REGISTRY` for the 53-table ID authority; `DATABASE_URL` / `DATABASE_URL_BAM_PIPELINE` for the 26-table media-analysis journal). No vendor SDK is required.
 - Keep the ID database apart from any website database so a website credential can never write IDs.
 - Host sizing, swap, and memory settings: `docs/INFRA-BAM-CORE-02.md`.
@@ -135,7 +135,7 @@ Dec 21 notes recorded Neon and Supabase as candidate cloud masters. That recomme
 **Local database [R, approved]: SQLite.** It is one file, runs on Mac, PC and Linux, and is already used by `bamid`, AIR and media-review.
 
 > [!NOTE]
-> **SQLite Parity Caveats:** SQLite is an offline cache and outbox — **not** a drop-in clone of the Postgres DDL. It lacks separate schemas (`ids.`, `sync.`, `priv.`, `opra.`), native regex `~` CHECK constraints, `timestamptz`, database RBAC (`GRANT`/`REVOKE`), `pgcrypto` advisory-locked hash chains, `NULLS NOT DISTINCT` (on older builds), and `EXCLUDE USING gist`. Mirror tables locally using `ids_*` / `sync_*` prefixes, omit `opra`/`priv` secrets from general client caches, and treat **self-hosted PostgreSQL 16 on bam-core-02 as the sole authoritative validator and issuer** on sync.
+> **SQLite Parity Caveats:** SQLite is an offline cache and outbox — **not** a drop-in clone of the Postgres DDL. It lacks separate schemas (`ids.`, `sync.`, `priv.`, `opra.`), native regex `~` CHECK constraints, `timestamptz`, database RBAC (`GRANT`/`REVOKE`), `pgcrypto` advisory-locked hash chains, `NULLS NOT DISTINCT` (on older builds), and `EXCLUDE USING gist`. Mirror tables locally using `ids_*` / `sync_*` prefixes, omit `opra`/`priv` secrets from general client caches, and treat **self-hosted PostgreSQL 17 on bam-core-02 as the sole authoritative validator and issuer** on sync.
 
 ### 6.1 How it works
 1. Each device keeps a local SQLite copy of the registry, plus an append-only `change_log` (outbox).
@@ -167,7 +167,7 @@ Rules:
 
 | Safeguard | What it does | State |
 | --- | --- | --- |
-| Primary database | Self-hosted PostgreSQL 16 on bam-core-02; HPE server is the backup | Decided [K, 2026-12-30] |
+| Primary database | Self-hosted PostgreSQL 17 on bam-core-02; HPE server is the backup | Decided [K, 2026-12-30] |
 | Point-in-time restore | pgBackRest continuous WAL archiving to encrypted Backblaze B2 | Documented; yearly 7-year retention PENDING Kevin |
 | Nightly logical dumps | `pg_dump` to NAS and disaster B, with SHA-256 sidecar | Proposed [P] |
 | Local copies | SQLite copy on each device and on bamnas | Proposed [P] |
@@ -194,7 +194,7 @@ Rules:
 3. **Paths:** store paths with `/` separators and UTF-8 in NFC form; keep the original path as recorded for reference; avoid names that differ only by case.
 4. **Standard formats:** UTF-8 CSV and JSON exports, ISO 8601 timestamps in UTC with ET shown to people.
 5. **HTTP API** from the ID service: look up, request, review. Clients on any platform use the API or read exports, instead of opening shared database files over SMB (the `bamid` authority is never opened over SMB [K]).
-6. **SQLite locally** on every platform; PostgreSQL 16 on bam-core-02 as the primary.
+6. **SQLite locally** on every platform; PostgreSQL 17 on bam-core-02 as the primary.
 7. **Command-line tool** that runs the same on Mac, PC and Linux (Python), calling the API when online.
 
 ## 9. Automation and server redundancy [P]
@@ -218,7 +218,7 @@ Myra stays in charge as owner and approver: she reviews exceptions, approves QC 
 ## 10. Future versions and updates to identifiers
 
 1. **Format versions:** each family has rows in `ids.id_format` with a SemVer `format_version`. Only one is active per family.
-2. **Changing a format:** add a new format version, test it on a local PostgreSQL 16 copy, then switch which version is active. Old IDs are never rewritten.
+2. **Changing a format:** add a new format version, test it on a local PostgreSQL 17 copy, then switch which version is active. Old IDs are never rewritten.
 3. **Aliases:** every old ID stays searchable through `ids.alias`. Example: when PPIDs moved from `L001`/`YYMMDD` to Dec 11 codes, any old-style PPID would be kept as an alias. None were issued, so none exist today [V].
 4. **Migrations:** schema changes are numbered in `ids.schema_migration` with a checksum, applied in order, and tested on a branch first.
 5. **Retired formats:** kept in `expired` for future use, as you asked for PR #17.
@@ -227,14 +227,14 @@ Myra stays in charge as owner and approver: she reviews exceptions, approves QC 
 ## 11. Resolved Points & Remaining Open Items (`v1.0.0-rc`)
 
 *(Resolved Dec 21, 2026 & v0.9.1/v1.0.0-rc:)*
-- **Primary database:** self-hosted PostgreSQL 16 on bam-core-02 (HPE backup; separate database from website tables; encrypted B2 backups with continuous WAL archiving).
+- **Primary database:** self-hosted PostgreSQL 17 on bam-core-02 (HPE backup; separate database from website tables; encrypted B2 backups with continuous WAL archiving).
 - **PPID issuing for Myra:** Approved — `id_service` may issue merged website PPIDs on Myra's behalf.
 - **TT-ID format, check & issuer:** `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}` (20 chars, ISO 7064 Mod 37,36, opaque 3-char Crockford `VVV`), issued by `id_service`; `D###`/`V###` stored in `ids.tt_item.relation_label` column (not ID suffix) with `parent_tt_uid` branching DAG.
 - **ID service placement (2026-12-30):** Primary on bam-core-02 with the AIR database and AIR itself; HPE server is the backup; fenced by `sync.writer_lease` (`fencing_epoch`). Decision 2B is superseded.
 - **Offline issuing:** Intake/hashes/notes freely; sequential IDs offline only from non-overlapping `sync.sequence_block` ranges; random IDs offline only as `provisional` until cloud confirmation.
 
 *(Still open before production cutover:)*
-- Run `SELECT version();` on bam-core-02 PostgreSQL 16 to verify the server version before applying `22 Identifier Database Design.sql` (requires PG 15+ for `NULLS NOT DISTINCT`).
+- Run `SELECT version();` on bam-core-02 PostgreSQL 17 to verify the server version before applying `22 Identifier Database Design.sql` (requires PG 15+ for `NULLS NOT DISTINCT`).
 - Freeze canonical rows in `ids.project_code`.
 - Finalize `biz` business-wide registry ID format and issuer (separate from media pipeline).
 - Provision an isolated `training` / `test` PostgreSQL database (never share production counters).

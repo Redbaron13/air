@@ -84,7 +84,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--record", type=Path, default=Path(os.environ.get("AIR_RESTORE_TEST_RECORD") or "restore-test.json"))
     parser.add_argument("--live", action="store_true")
-    parser.add_argument("--stanza", default="bam-registry")
+    parser.add_argument("--stanza", default="air-db")
     args = parser.parse_args()
     result = run_live(args.record, args.stanza) if args.live else run_offline(args.record)
     print(json.dumps(result, indent=2))
