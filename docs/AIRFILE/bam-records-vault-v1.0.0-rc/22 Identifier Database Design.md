@@ -19,7 +19,7 @@ Back to [[00 Start Here]]. Related: [[02 Identifiers]], [[09 Automated ID and Fi
 > - **Privacy & RBAC enforced:** `priv.place_geo` and `opra.*` isolated from `id_reader`; real `GRANT`/`REVOKE` roles (`id_service`, `id_sync`, `id_reader`, `myra_owner`, `opra_reader`, `bam_admin`); `sensitivity`, `cloud_b_allowed`, and `environment` columns added; `ids.audit_log` hash chain computed via trigger with advisory lock.
 > - **Document dual-hash tracking:** `ids.document_version` tracks both original bytes (`sha256`) and OCR'd PDF/A bytes (`pdfa_sha256`, Paperless `archive_checksum`) across the 18-status `CHECK` enum.
 > - **Atomic overlap prevention:** `sync.sequence_block` uses `EXCLUDE USING gist` instead of a race-prone trigger.
-> - **SQLite offline mirror parity caveats:** SQLite lacks PostgreSQL schemas, persistent regex `~`, `timestamptz`, DB RBAC (`GRANT`/`REVOKE`), `pgcrypto` advisory-locked hash chains, `NULLS NOT DISTINCT` (on older builds), and `EXCLUDE USING gist`. Use `ids_*` / `sync_*` table prefixes in local SQLite and treat Neon Postgres as the sole authoritative validator and issuer.
+> - **SQLite offline mirror parity caveats:** SQLite lacks PostgreSQL schemas, persistent regex `~`, `timestamptz`, DB RBAC (`GRANT`/`REVOKE`), `pgcrypto` advisory-locked hash chains, `NULLS NOT DISTINCT` (on older builds), and `EXCLUDE USING gist`. Use `ids_*` / `sync_*` table prefixes in local SQLite and treat self-hosted PostgreSQL 16 on bam-core-02 as the sole authoritative validator and issuer (HPE backup).
 
 ## 1. What you asked (Dec 21, 2:08 AM ET) [K]
 
@@ -42,7 +42,7 @@ Back to [[00 Start Here]]. Related: [[02 Identifiers]], [[09 Automated ID and Fi
  +---------------------------+     +----------+----------+
                                               | only writer role
                                               v
-                                   Cloud master: Postgres (Neon [R])
+                                   Primary: Postgres 16 on bam-core-02 (HPE backup)
                                    schemas: ids, priv, biz, opra, expired, sync
                                               |
                                    nightly dumps -> disaster B, NAS, local exports
@@ -118,34 +118,24 @@ The full SQL is in [[22 Identifier Database Design.sql]] (same folder; open it a
 - UUIDv7 families (IntakeTag, `run_id`, internal row keys) need no counter and can be made anywhere.
 - After any restore, minting stays locked (`mint_locked = true`) until every counter is verified past the highest issued ID [K].
 
-## 5. Cloud master: Neon or Supabase
+## 5. Primary database: self-hosted PostgreSQL 16 on bam-core-02
 
-Read-only check, Dec 21, 2026 [V]:
-- **Neon:** one project, "Baron Aerial Media Website" (AWS us-east-1, **verify exact PG version via `SELECT version();`** — v0.8 note incorrectly said `"Postgres 19"`), with branches `production` and `website-staging`. History retention is 21,600 seconds, which is 6 hours.
-- **Supabase:** four connectors. Projects found: `air` (inactive), `estate-inventory` (active), `estate-inventory-staging` (inactive), and several Lobby or LotterySaver projects (inactive). None is a BAM identifier database.
+**Decided [K, 2026-12-30]:** self-hosted Postgres on the Hetzner server bam-core-02 is the PRIMARY home for the AIR database, the ID service, and AIR itself. The HPE server is the backup. Neon is no longer the system of record for AIR. See [[14 Decision Log]].
 
-| Point | Neon | Supabase |
-| --- | --- | --- |
-| What it is | Serverless Postgres | Postgres plus auth, storage, APIs and dashboard |
-| Already used for BAM | Yes, the website project | A project named `air` exists but is inactive |
-| Branching for safe schema tests | Yes, built in | Available on paid plans [U for current plan] |
-| Free tier pausing | Scales to zero when idle; wakes on connect | Free projects pause after inactivity [U for exact period] |
-| Point-in-time history | 6 hours on this project [V] | Depends on plan [U] |
-| Extra features | Not needed for an ID registry | Useful if the registry needs a web admin app |
+- Engine: PostgreSQL 16. Verify with `SELECT version();` before applying `22 Identifier Database Design.sql`.
+- Connection: a standard `postgresql://` URL from the environment (`DATABASE_URL_BAM_REGISTRY` for the 53-table ID authority; `DATABASE_URL` / `DATABASE_URL_BAM_PIPELINE` for the 26-table media-analysis journal). No vendor SDK is required.
+- Keep the ID database apart from any website database so a website credential can never write IDs.
+- Host sizing, swap, and memory settings: `docs/INFRA-BAM-CORE-02.md`.
+- Encrypted off-site backups with continuous WAL archiving: `docs/BACKUPS-POSTGRES.md`.
 
-**Recommendation [R]: Neon,** in a separate database (for example `bam_identifiers`) or a separate project, not in the website's tables.
-
-- **Why over Supabase:** it is plain Postgres, which is all the ID registry needs; BAM already uses it for the website, so there is one provider and one set of credentials to manage; branching lets schema changes be tested on a copy; and it fits the budget-friendly rule if it stays within the free tier [U, check limits before relying on it].
-- **Caution:** keep the ID database apart from the website database so a website credential can never write IDs.
-- **Alternative: Supabase.** Choose it if you want its dashboard, auth or auto-generated API for a review app. If used, pick a plan that does not pause, because pausing would stop the ID service.
-- Either way, the short cloud history means nightly logical dumps (`pg_dump`) to the NAS and disaster B are required (section 7).
+Dec 21 notes recorded Neon and Supabase as candidate cloud masters. That recommendation is superseded by the 2026-12-30 decision.
 
 ## 6. Local offline copy and sync
 
 **Local database [R, approved]: SQLite.** It is one file, runs on Mac, PC and Linux, and is already used by `bamid`, AIR and media-review.
 
 > [!NOTE]
-> **SQLite Parity Caveats:** SQLite is an offline cache and outbox — **not** a drop-in clone of the Postgres DDL. It lacks separate schemas (`ids.`, `sync.`, `priv.`, `opra.`), native regex `~` CHECK constraints, `timestamptz`, database RBAC (`GRANT`/`REVOKE`), `pgcrypto` advisory-locked hash chains, `NULLS NOT DISTINCT` (on older builds), and `EXCLUDE USING gist`. Mirror tables locally using `ids_*` / `sync_*` prefixes, omit `opra`/`priv` secrets from general client caches, and treat **Neon Postgres as the sole authoritative validator and issuer** on sync.
+> **SQLite Parity Caveats:** SQLite is an offline cache and outbox — **not** a drop-in clone of the Postgres DDL. It lacks separate schemas (`ids.`, `sync.`, `priv.`, `opra.`), native regex `~` CHECK constraints, `timestamptz`, database RBAC (`GRANT`/`REVOKE`), `pgcrypto` advisory-locked hash chains, `NULLS NOT DISTINCT` (on older builds), and `EXCLUDE USING gist`. Mirror tables locally using `ids_*` / `sync_*` prefixes, omit `opra`/`priv` secrets from general client caches, and treat **self-hosted PostgreSQL 16 on bam-core-02 as the sole authoritative validator and issuer** on sync.
 
 ### 6.1 How it works
 1. Each device keeps a local SQLite copy of the registry, plus an append-only `change_log` (outbox).
@@ -177,8 +167,8 @@ Rules:
 
 | Safeguard | What it does | State |
 | --- | --- | --- |
-| Cloud master | One source of truth, replicated by the provider | Proposed [P] |
-| Cloud history | Restore to an earlier point; 6 hours on the current Neon project [V] | Existing limit |
+| Primary database | Self-hosted PostgreSQL 16 on bam-core-02; HPE server is the backup | Decided [K, 2026-12-30] |
+| Point-in-time restore | pgBackRest continuous WAL archiving to encrypted Backblaze B2 | Documented; yearly 7-year retention PENDING Kevin |
 | Nightly logical dumps | `pg_dump` to NAS and disaster B, with SHA-256 sidecar | Proposed [P] |
 | Local copies | SQLite copy on each device and on bamnas | Proposed [P] |
 | Exports | CSV and JSON snapshots of every table, dated, never overwritten | Matches existing `bamid snapshot` design |
@@ -204,13 +194,13 @@ Rules:
 3. **Paths:** store paths with `/` separators and UTF-8 in NFC form; keep the original path as recorded for reference; avoid names that differ only by case.
 4. **Standard formats:** UTF-8 CSV and JSON exports, ISO 8601 timestamps in UTC with ET shown to people.
 5. **HTTP API** from the ID service: look up, request, review. Clients on any platform use the API or read exports, instead of opening shared database files over SMB (the `bamid` authority is never opened over SMB [K]).
-6. **SQLite locally** on every platform; Postgres in the cloud.
+6. **SQLite locally** on every platform; PostgreSQL 16 on bam-core-02 as the primary.
 7. **Command-line tool** that runs the same on Mac, PC and Linux (Python), calling the API when online.
 
 ## 9. Automation and server redundancy [P]
 
 ### 9.1 Design
-- **ID service (Decision 2B — LAN-first):** a small server program running `bamid` logic behind `sync.writer_lease` (`fencing_epoch`). **PRIMARY on HP Proxmox VM 102** (`hp-vm102-primary`), **Standby #1 on Hetzner** (`hetzner-standby-1`), **Standby #2 on `bamnas`** (`bamnas-standby-2`).
+- **ID service (2026-12-30):** a small server program running `bamid` logic behind `sync.writer_lease` (`fencing_epoch`). **PRIMARY on bam-core-02** with the AIR database and AIR itself. **The HPE server is the backup.** Decision 2B is superseded.
 - **Single writer:** only the `id_service` database role can insert IDs. Devices send requests; they do not write IDs directly, except offline within reserved blocks, which the service confirms on sync.
 - **Queue:** requests (new file, website PPID request, review result) go into `sync.job_queue`; workers process them in order; retries are safe because of `request_id` idempotency keys.
 - **Scheduled jobs:** intake scan, hash and duplicate check, candidate lists, exports, dumps, counter checks, stale check-outs.
@@ -228,7 +218,7 @@ Myra stays in charge as owner and approver: she reviews exceptions, approves QC 
 ## 10. Future versions and updates to identifiers
 
 1. **Format versions:** each family has rows in `ids.id_format` with a SemVer `format_version`. Only one is active per family.
-2. **Changing a format:** add a new format version, test it on a Neon branch or local copy, then switch which version is active. Old IDs are never rewritten.
+2. **Changing a format:** add a new format version, test it on a local PostgreSQL 16 copy, then switch which version is active. Old IDs are never rewritten.
 3. **Aliases:** every old ID stays searchable through `ids.alias`. Example: when PPIDs moved from `L001`/`YYMMDD` to Dec 11 codes, any old-style PPID would be kept as an alias. None were issued, so none exist today [V].
 4. **Migrations:** schema changes are numbered in `ids.schema_migration` with a checksum, applied in order, and tested on a branch first.
 5. **Retired formats:** kept in `expired` for future use, as you asked for PR #17.
@@ -237,14 +227,14 @@ Myra stays in charge as owner and approver: she reviews exceptions, approves QC 
 ## 11. Resolved Points & Remaining Open Items (`v1.0.0-rc`)
 
 *(Resolved Dec 21, 2026 & v0.9.1/v1.0.0-rc:)*
-- **Cloud master:** Neon Postgres (separate database from website tables; nightly dumps to NAS + Backblaze B2 with ≥60–90 day object lock).
+- **Primary database:** self-hosted PostgreSQL 16 on bam-core-02 (HPE backup; separate database from website tables; encrypted B2 backups with continuous WAL archiving).
 - **PPID issuing for Myra:** Approved — `id_service` may issue merged website PPIDs on Myra's behalf.
 - **TT-ID format, check & issuer:** `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}` (20 chars, ISO 7064 Mod 37,36, opaque 3-char Crockford `VVV`), issued by `id_service`; `D###`/`V###` stored in `ids.tt_item.relation_label` column (not ID suffix) with `parent_tt_uid` branching DAG.
-- **ID service placement (Decision 2B):** Primary on HP Proxmox VM 102, Standby #1 on Hetzner, Standby #2 on `bamnas`, fenced by `sync.writer_lease` (`fencing_epoch`).
+- **ID service placement (2026-12-30):** Primary on bam-core-02 with the AIR database and AIR itself; HPE server is the backup; fenced by `sync.writer_lease` (`fencing_epoch`). Decision 2B is superseded.
 - **Offline issuing:** Intake/hashes/notes freely; sequential IDs offline only from non-overlapping `sync.sequence_block` ranges; random IDs offline only as `provisional` until cloud confirmation.
 
 *(Still open before production cutover:)*
-- Run `SELECT version();` on the target Neon project to verify exact PostgreSQL server version before applying `22 Identifier Database Design.sql` (requires PG 15+ for `NULLS NOT DISTINCT`).
+- Run `SELECT version();` on bam-core-02 PostgreSQL 16 to verify the server version before applying `22 Identifier Database Design.sql` (requires PG 15+ for `NULLS NOT DISTINCT`).
 - Freeze canonical rows in `ids.project_code`.
 - Finalize `biz` business-wide registry ID format and issuer (separate from media pipeline).
-- Provision isolated `training` / `test` Neon branch (never share production counters).
+- Provision an isolated `training` / `test` PostgreSQL database (never share production counters).

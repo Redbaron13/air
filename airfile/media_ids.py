@@ -54,6 +54,11 @@ def high_water(c,code):
 
 def allocate(c,req,ledger=None):
     import issuance_log
+    try:
+        from airfile.restore_gate import require_successful_restore_test
+    except ImportError:
+        from restore_gate import require_successful_restore_test
+    require_successful_restore_test()
     training=req["training"];items=req["items"];small=req["force_small"]
     if type(training)!=bool or type(small)!=bool or not isinstance(items,list) or not 1<=len(items)<=600 or len(items)<5 and not small:
         raise ValueError("Select 5–600 unique primaries or explicitly authorize a small batch.")

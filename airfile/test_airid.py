@@ -161,3 +161,9 @@ class TestAirIdRegistry(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+try:
+    from restore_gate import install_unit_test_restore_record
+except ImportError:
+    from airfile.restore_gate import install_unit_test_restore_record
+install_unit_test_restore_record()

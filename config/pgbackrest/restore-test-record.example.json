@@ -1,0 +1,7 @@
+{
+  "status": "success",
+  "tested_at": "2026-12-30T05:00:00Z",
+  "tool": "pgbackrest",
+  "stanza": "bam-registry",
+  "detail": "Example marker only. Replace with the output of tools/pg_restore_test.py after a real restore test."
+}

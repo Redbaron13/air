@@ -100,3 +100,9 @@ class Extended(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"units"):products.product(self.root,op,"terrain",[receipt],"reviewed")
         product=products.product(self.root,op,"terrain",[receipt],"reviewed","EPSG:4326","metres")
         self.assertEqual(product["source_receipts"],[receipt]);self.assertEqual(repository.lookup(self.root,receipt)["products"][0]["master"],op)
+
+try:
+    from restore_gate import install_unit_test_restore_record
+except ImportError:
+    from airfile.restore_gate import install_unit_test_restore_record
+install_unit_test_restore_record()

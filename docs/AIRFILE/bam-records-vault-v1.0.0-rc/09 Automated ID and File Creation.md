@@ -38,7 +38,7 @@ Kinds: `ttid` (`TT-ID`, sole pre-master ID; `media`/`TMP` deprecated for new med
 - **Check character:** ISO 7064 Mod 37,36 (pure `0-9A-Z`) across `TT-ID`, `WEBID`, `DOCID`, `ORQ`, `OPR`, `ARC`, and `CKO` (CRC-32 mod 26/36 superseded from v0.9).
 - Dry run by default; nothing changes without `--commit`.
 - Idempotency key = content_id (SHA-256; Paperless also tracks `pdfa_sha256` split).
-- Primary authority uses **Neon PostgreSQL** transactions + `sync.writer_lease` (`fencing_epoch`); local SQLite caches operate offline-capable WAL mode only.
+- Primary authority uses **self-hosted PostgreSQL 16 on bam-core-02** transactions + `sync.writer_lease` (`fencing_epoch`); local SQLite caches operate offline-capable WAL mode only. The HPE server is the backup.
 - After any restore, `bamid` starts `mint_locked` (exit 3) until `reconcile` shows every counter is past the highest issued ID [K].
 
 ### Exit codes
@@ -69,7 +69,7 @@ Kinds: `ttid` (`TT-ID`, sole pre-master ID; `media`/`TMP` deprecated for new med
 
 ### Registry & `id_service` topology (v1.0.0-rc)
 
-**Neon PostgreSQL master** (verify actual PG version via `SELECT version();`) is the authoritative registry, including `opra.*` and `priv.place_geo` (`R_OPRA/_admin/opra.sqlite` superseded as primary) and read-only `expired` schema for retired PR #17 `PP-` IDs (including `PP-DOC-...`). **`id_service`** runs active/standby: **Hetzner primary / HP Proxmox standby #1 / `bamnas` standby #2** coordinated via `sync.writer_lease` (`fencing_epoch`). Hourly dumps to `C_CopyBackups/idtool/`; snapshots in `G_OriginalMedia/admin/registry/`; nightly dumps to Disaster B (Backblaze B2, ≥60–90 day object lock).
+**Self-hosted PostgreSQL 16 on bam-core-02** (HPE backup; verify with `SELECT version();`) is the authoritative registry, including `opra.*` and `priv.place_geo` (`R_OPRA/_admin/opra.sqlite` superseded as primary) and read-only `expired` schema for retired PR #17 `PP-` IDs (including `PP-DOC-...`). **`id_service`** and AIR run primary on **bam-core-02**, with the **HPE server as backup**, coordinated via `sync.writer_lease` (`fencing_epoch`). Hourly dumps to `C_CopyBackups/idtool/`; snapshots in `G_OriginalMedia/admin/registry/`; encrypted off-site Postgres backups to Backblaze B2 with continuous WAL archiving (see `docs/BACKUPS-POSTGRES.md`). Permanent ID minting refuses unless a recorded successful restore test exists.
 
 ### Jobs that are not `bamid` [K]
 

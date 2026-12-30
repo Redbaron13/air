@@ -63,3 +63,9 @@ class PilotTests(unittest.TestCase):
             self.assertEqual(api.submit.call_count,1)
             self.assertEqual(overview(self.root)['counts'],{'uncertain':1})
 if __name__=='__main__':unittest.main()
+
+try:
+    from restore_gate import install_unit_test_restore_record
+except ImportError:
+    from airfile.restore_gate import install_unit_test_restore_record
+install_unit_test_restore_record()

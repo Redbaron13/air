@@ -8,10 +8,10 @@ Production cutover is unchanged: leave `AIRFILE_MODE` unset or set it to `pilot`
 
 | `AIR_DATABASE_PROVIDER` | Connection variable | What it uses |
 |---|---|---|
-| `sqlite` (default when `DATABASE_URL` is empty) | `AIR_SQLITE_PATH` optional | Local SQLite journal. `pipeline/air/journal.py` remains the offline system of record. |
-| `postgres` | `DATABASE_URL` | Any Postgres, including the Compose service in `docker-compose.yml`. |
+| `sqlite` (default when `DATABASE_URL` is empty) | `AIR_SQLITE_PATH` optional | Local SQLite journal. `pipeline/air/journal.py` remains the offline working copy. |
+| `postgres` (production default) | `DATABASE_URL` | Self-hosted PostgreSQL 16 on bam-core-02 (HPE backup), or the Compose service in `docker-compose.yml` for local work. Standard `postgresql://` URL. |
 | `supabase` | `SUPABASE_DB_URL` | Supabase Postgres pooler or direct connection. |
-| `neon` | `DATABASE_URL_BAM_PIPELINE` / `NEON_DATABASE_URL` when `AIR_DB_ENV=prod`; `DATABASE_URL_BAM_PIPELINE_DEV` only when `AIR_DB_ENV=dev` | Neon 26-table media-analysis DB. Unset `AIR_DB_ENV` fails closed. **Never** falls back to `DATABASE_URL_BAM_REGISTRY` (53-table ID authority DB). |
+| `neon` | `DATABASE_URL_BAM_PIPELINE` / `NEON_DATABASE_URL` when `AIR_DB_ENV=prod`; `DATABASE_URL_BAM_PIPELINE_DEV` only when `AIR_DB_ENV=dev` | Optional legacy Neon URL. Neon is **not** the AIR system of record. Unset `AIR_DB_ENV` fails closed. **Never** falls back to `DATABASE_URL_BAM_REGISTRY` (53-table ID authority DB on bam-core-02). |
 | `cloudsql` | `CLOUDSQL_DATABASE_URL` | Google Cloud SQL for PostgreSQL, including a `/cloudsql/PROJECT:REGION:INSTANCE` host. |
 
 Examples, with placeholders only:
@@ -21,11 +21,16 @@ Examples, with placeholders only:
 AIR_DATABASE_PROVIDER=postgres
 DATABASE_URL=postgresql://bam_admin:local-dev-only@127.0.0.1:5432/bam_media_factory
 
+# Production: self-hosted PostgreSQL 16 on bam-core-02 (placeholders only)
+AIR_DATABASE_PROVIDER=postgres
+DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/bam_pipeline
+DATABASE_URL_BAM_REGISTRY=postgresql://USER:PASSWORD@HOST:5432/bam_registry
+
 # Supabase
 AIR_DATABASE_PROVIDER=supabase
 SUPABASE_DB_URL=postgresql://postgres.PROJECT_REF:PASSWORD@aws-0-REGION.pooler.supabase.com:6543/postgres
 
-# Neon
+# Neon (optional legacy; not the system of record)
 AIR_DATABASE_PROVIDER=neon
 NEON_DATABASE_URL=postgresql://USER:PASSWORD@ep-EXAMPLE.REGION.aws.neon.tech/neondb?sslmode=require
 
@@ -34,7 +39,7 @@ AIR_DATABASE_PROVIDER=cloudsql
 CLOUDSQL_DATABASE_URL=postgresql://USER:PASSWORD@/DATABASE?host=/cloudsql/PROJECT:REGION:INSTANCE
 ```
 
-`pipeline/air/sync.py` copies the same snapshot into whichever Postgres URL is selected. It does not import a Supabase, Neon, or Google client. An unset URL skips the remote copy and leaves the SQLite journal in place.
+`pipeline/air/sync.py` copies the same snapshot into whichever Postgres URL is selected. It does not import a Supabase, Neon, or Google client. An unset URL skips the remote copy and leaves the SQLite journal in place. Before any row is written, `pipeline/air/db_payload_guard.py` refuses original media bytes, thumbnails, base64 blobs, absolute or machine-local paths, GPS, XMP, camera serials, OneDrive IDs, and personal names. NAS-relative paths such as `G_OriginalMedia/BAM/...` are allowed.
 
 ## Cloud AI fallback
 
