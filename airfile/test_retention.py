@@ -575,7 +575,7 @@ class RetentionRegister(unittest.TestCase):
         self._store(designated, record_class="litigation_other_matters", document_type="correspondence")
         with self._kevin_session():
             controls.act(self.root, {"action": "retention-keep-forever", "path": designated["path"], "sha256": designated["sha256"], "interactive": True})
-        with self.assertRaisesRegex(ValueError, "permanent|Kevin"):
+        with self.assertRaisesRegex(ValueError, "permanent|Kevin|keep_forever"):
             controls.act(self.root, {"action": "retire", "files": [designated], "evidence": self._evidence(designated), "kind": "permanent", "approvals": self._approvals()})
         known = self._member("K_Personal/letter.txt", "letter", "litigation_other_matters", trigger_date=old)
         self._store(known, record_class="litigation_other_matters", document_type="correspondence")
@@ -658,3 +658,129 @@ class RetentionRegister(unittest.TestCase):
         item = self._member("B_BAM/nj-return-again.txt", "nj-return-again", "bam_tax_nj_business", trigger_date="2000-01-01", filed_return=True)
         with self.assertRaisesRegex(ValueError, "permanent"):
             controls.act(self.root, {"action": "retire", "files": [item], "evidence": self._evidence(item), "kind": "permanent", "approvals": self._approvals()})
+
+    def test_stored_keep_forever_and_legal_hold_refuse_every_class_and_queue(self):
+        self._install_fixture()
+        books = self._member("B_BAM/held-books.txt", "held-books", "bam_bookkeeping", trigger_date="2000-01-01")
+        self._store(books, record_class="bam_bookkeeping", document_type="invoice", legal_hold=True)
+        with self.assertRaisesRegex(ValueError, "legal_hold|keep_forever"):
+            controls.act(self.root, {"action": "retire", "files": [books], "evidence": self._evidence(books), "kind": "permanent", "approvals": self._approvals()})
+        repo = self._member("K_Personal/held-repo.txt", "held-repo", "litigation_repository", trigger_date="2000-01-01")
+        self._store(
+            repo, record_class="litigation_repository", document_type="correspondence",
+            source_record_class="litigation_other_matters", source_trigger_date="2000-01-01",
+            source_document_type="correspondence",
+        )
+        with self._kevin_session():
+            controls.act(self.root, {"action": "retention-keep-forever", "path": repo["path"], "sha256": repo["sha256"], "interactive": True})
+            controls.act(self.root, {"action": "retention-mark-obsolete", "path": repo["path"], "sha256": repo["sha256"], "obsolete_status": "obsolete", "interactive": True})
+        with contextlib.closing(db(self.root)) as c, c:
+            c.execute("UPDATE retention_record_meta SET marked_date=? WHERE path=?", ("2000-01-01", repo["path"]))
+            self.assertEqual(deletion.removal_queue(c), [])
+        with self.assertRaisesRegex(ValueError, "legal_hold|keep_forever"):
+            controls.act(self.root, {"action": "retire", "files": [repo], "evidence": self._evidence(repo), "kind": "permanent", "approvals": self._approvals()})
+
+    def test_same_hash_repository_pair_and_source_lock(self):
+        self._install_fixture()
+        source = self._member("K_Personal/pair-source.txt", "same-bytes", "litigation_other_matters", trigger_date="2000-01-01")
+        repo_path = self.root / "K_Personal/pair-repo.txt"
+        repo_path.parent.mkdir(parents=True, exist_ok=True)
+        repo_path.write_text("same-bytes")
+        repo = {"path": str(repo_path), "sha256": source["sha256"], "record_class": "litigation_repository", "trigger_date": "2000-01-01"}
+        self._store(source, record_class="litigation_other_matters", document_type="correspondence")
+        self._store(
+            repo, record_class="litigation_repository", document_type="correspondence",
+            source_record_class="litigation_other_matters", source_trigger_date="2000-01-01",
+            source_document_type="correspondence", source_path=source["path"], source_sha256=source["sha256"],
+        )
+        with self.assertRaisesRegex(ValueError, "permanent|obsolete"):
+            controls.act(self.root, {"action": "retire", "files": [repo], "evidence": self._evidence(repo), "kind": "permanent", "approvals": self._approvals()})
+        with self.assertRaisesRegex(ValueError, "unmarked|repository"):
+            controls.act(self.root, {"action": "retire", "files": [source], "evidence": self._evidence(source), "kind": "permanent", "approvals": self._approvals()})
+        stray = self._member("K_Personal/pair-stray.txt", "same-bytes", "litigation_other_matters", trigger_date="2000-01-01")
+        with self.assertRaisesRegex(ValueError, "unrecorded|disagrees"):
+            controls.act(self.root, {"action": "retire", "files": [stray], "evidence": self._evidence(stray), "kind": "permanent", "approvals": self._approvals()})
+
+    def test_put_record_metadata_is_insert_only(self):
+        item = self._member("K_Personal/insert-only.txt", "insert-only", "litigation_other_matters")
+        with contextlib.closing(db(self.root)) as c, c:
+            with self.assertRaisesRegex(ValueError, "record_class"):
+                deletion.put_record_metadata(c, {"path": item["path"], "sha256": item["sha256"]})
+            deletion.put_record_metadata(c, {
+                "path": item["path"], "sha256": item["sha256"],
+                "record_class": "litigation_other_matters", "document_type": "correspondence",
+                "obsolete_status": "obsolete", "marked_by": "Kevin", "marked_date": "2000-01-01",
+            })
+            row = c.execute("SELECT obsolete_status, marked_by FROM retention_record_meta WHERE sha256=?", (item["sha256"],)).fetchone()
+            self.assertIsNone(row["obsolete_status"])
+            self.assertIsNone(row["marked_by"])
+            with self.assertRaisesRegex(ValueError, "insert-only"):
+                deletion.put_record_metadata(c, {
+                    "path": item["path"], "sha256": item["sha256"],
+                    "record_class": "litigation_repository", "document_type": "correspondence",
+                })
+            deletion.put_record_metadata(c, {
+                "path": item["path"], "sha256": item["sha256"],
+                "record_class": "litigation_other_matters", "document_type": "correspondence",
+                "legal_hold": True,
+            })
+            held = c.execute("SELECT legal_hold FROM retention_record_meta WHERE sha256=?", (item["sha256"],)).fetchone()
+            self.assertEqual(held["legal_hold"], 1)
+
+    def test_mark_requires_exact_repository_row_and_refuses_remark(self):
+        self._install_fixture()
+        source = self._member("K_Personal/mark-source.txt", "mark-source", "litigation_other_matters", trigger_date="2000-01-01")
+        repo = self._member("K_Personal/mark-repo.txt", "mark-repo", "litigation_repository", trigger_date="2000-01-01")
+        self._store(source, record_class="litigation_other_matters", document_type="correspondence")
+        self._store(repo, record_class="litigation_repository", document_type="correspondence", source_record_class="litigation_other_matters", source_trigger_date="2000-01-01", source_document_type="correspondence")
+        with self._kevin_session():
+            with self.assertRaisesRegex(ValueError, "litigation_repository"):
+                controls.act(self.root, {"action": "retention-mark-obsolete", "path": source["path"], "sha256": source["sha256"], "obsolete_status": "obsolete", "interactive": True})
+            controls.act(self.root, {"action": "retention-mark-obsolete", "path": repo["path"], "sha256": repo["sha256"], "obsolete_status": "obsolete", "interactive": True})
+            with self.assertRaisesRegex(ValueError, "already marked|re-mark"):
+                controls.act(self.root, {"action": "retention-mark-obsolete", "path": repo["path"], "sha256": repo["sha256"], "obsolete_status": "outdated", "interactive": True})
+
+    def test_linked_source_disagreement_and_unevaluated_source_rules_are_refused(self):
+        self._install_fixture()
+        source = self._member("K_Personal/disagree-source.txt", "disagree-source", "litigation_other_matters", trigger_date="2000-01-01")
+        repo = self._member("K_Personal/disagree-repo.txt", "disagree-repo", "litigation_repository", trigger_date="2000-01-01")
+        self._store(source, record_class="litigation_other_matters", document_type="invoice")
+        self._store(
+            repo, record_class="litigation_repository", document_type="correspondence",
+            source_record_class="litigation_other_matters", source_trigger_date="2000-01-01",
+            source_document_type="correspondence", source_path=source["path"], source_sha256=source["sha256"],
+        )
+        with self._kevin_session():
+            controls.act(self.root, {"action": "retention-mark-obsolete", "path": repo["path"], "sha256": repo["sha256"], "obsolete_status": "obsolete", "interactive": True})
+        with contextlib.closing(db(self.root)) as c, c:
+            c.execute("UPDATE retention_record_meta SET marked_date=? WHERE path=?", ("2000-01-01", repo["path"]))
+        with self.assertRaisesRegex(ValueError, "disagree"):
+            controls.act(self.root, {"action": "retire", "files": [repo], "evidence": self._evidence(repo), "kind": "permanent", "approvals": self._approvals()})
+        nj = self._member("K_Personal/nj-repo.txt", "nj-repo", "litigation_repository", trigger_date="2000-01-01")
+        self._store(
+            nj, record_class="litigation_repository", document_type="correspondence",
+            source_record_class="bam_tax_nj_business", source_trigger_date="2000-01-01",
+            source_document_type="correspondence",
+        )
+        with self._kevin_session():
+            controls.act(self.root, {"action": "retention-mark-obsolete", "path": nj["path"], "sha256": nj["sha256"], "obsolete_status": "obsolete", "interactive": True})
+        with contextlib.closing(db(self.root)) as c, c:
+            c.execute("UPDATE retention_record_meta SET marked_date=? WHERE path=?", ("2000-01-01", nj["path"]))
+        with self.assertRaisesRegex(ValueError, "permanent_for|conditional"):
+            controls.act(self.root, {"action": "retire", "files": [nj], "evidence": self._evidence(nj), "kind": "permanent", "approvals": self._approvals()})
+
+    def test_http_desk_cannot_mark_and_controls_commit_writes(self):
+        self._install_fixture()
+        repo = self._member("K_Personal/http-repo.txt", "http-repo", "litigation_repository", trigger_date="2000-01-01")
+        self._store(repo, record_class="litigation_repository", document_type="correspondence", source_record_class="litigation_other_matters", source_trigger_date="2000-01-01", source_document_type="correspondence")
+        with self._kevin_session():
+            with self.assertRaisesRegex(ValueError, "HTTP|interactive|bamadmin"):
+                controls.act(self.root, {
+                    "action": "retention-mark-obsolete", "path": repo["path"], "sha256": repo["sha256"],
+                    "obsolete_status": "obsolete", "interactive": True, "via": "http",
+                })
+            controls.act(self.root, {"action": "retention-mark-obsolete", "path": repo["path"], "sha256": repo["sha256"], "obsolete_status": "obsolete", "interactive": True})
+        with contextlib.closing(db(self.root)) as c:
+            row = c.execute("SELECT obsolete_status, marked_by FROM retention_record_meta WHERE path=?", (str(Path(repo["path"]).resolve()),)).fetchone()
+            self.assertEqual(row["obsolete_status"], "obsolete")
+            self.assertEqual(row["marked_by"], "Kevin")

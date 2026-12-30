@@ -357,49 +357,112 @@ def _row_dict(row):
     return dict(row) if row is not None else None
 
 
+def _normalize_store_path(path):
+    text = str(path or "").strip().replace("\\", "/")
+    if not text:
+        return ""
+    return str(Path(text).resolve())
+
+
+def _catalog_fields(meta):
+    return {
+        "record_class": str(meta.get("record_class") or "").strip(),
+        "document_type": str(meta.get("document_type") or "").strip() or None,
+        "source_record_class": str(meta.get("source_record_class") or "").strip() or None,
+        "source_trigger_date": str(meta.get("source_trigger_date") or "").strip() or None,
+        "source_document_type": str(meta.get("source_document_type") or "").strip() or None,
+        "source_path": _normalize_store_path(meta.get("source_path")) or None,
+        "source_sha256": str(meta.get("source_sha256") or "").strip() or None,
+        "legal_hold": int(bool(meta.get("legal_hold"))),
+    }
+
+
 def put_record_metadata(c, meta):
-    """Store catalog metadata used by retention checks. Marks and keep_forever use the Kevin gate."""
-    path = str(meta.get("path") or "").strip()
+    """Insert stored retention metadata. No ingest path populates this table yet.
+
+    Existing rows cannot change class, type, source, or hold, except that
+    legal_hold may be turned on. Obsolete marks are never copied onto a new row.
+    """
+    path = _normalize_store_path(meta.get("path"))
     digest = str(meta.get("sha256") or "").strip()
+    fields = _catalog_fields(meta)
     if not path or not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise ValueError("Stored retention metadata needs a path and lowercase SHA-256.")
-    existing = _lookup_metadata(c, path, digest, required=False)
-    keep_forever = int(bool(existing.get("keep_forever"))) if existing else 0
-    obsolete_status = existing.get("obsolete_status") if existing else None
-    marked_date = existing.get("marked_date") if existing else None
-    marked_by = existing.get("marked_by") if existing else None
+    if not fields["record_class"]:
+        raise ValueError("Stored retention metadata needs a non-empty record_class.")
+    existing = c.execute(
+        "SELECT * FROM retention_record_meta WHERE path=? AND sha256=?",
+        (path, digest),
+    ).fetchone()
+    if existing:
+        current = _row_dict(existing)
+        same = all(
+            (current.get(key) or None) == (fields[key] or None)
+            for key in (
+                "record_class",
+                "document_type",
+                "source_record_class",
+                "source_trigger_date",
+                "source_document_type",
+                "source_path",
+                "source_sha256",
+            )
+        )
+        if same and fields["legal_hold"] and not current.get("legal_hold"):
+            c.execute(
+                "UPDATE retention_record_meta SET legal_hold=1 WHERE path=? AND sha256=?",
+                (path, digest),
+            )
+            return
+        raise ValueError("Stored retention metadata is insert-only; class, type, source, and hold cannot be changed.")
     c.execute(
         """INSERT INTO retention_record_meta(
             path,sha256,record_class,document_type,keep_forever,obsolete_status,marked_date,marked_by,
             source_record_class,source_trigger_date,source_document_type,source_path,source_sha256,legal_hold
-        ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-        ON CONFLICT(path, sha256) DO UPDATE SET
-            record_class=excluded.record_class,
-            document_type=excluded.document_type,
-            source_record_class=excluded.source_record_class,
-            source_trigger_date=excluded.source_trigger_date,
-            source_document_type=excluded.source_document_type,
-            source_path=excluded.source_path,
-            source_sha256=excluded.source_sha256,
-            legal_hold=excluded.legal_hold
-        """,
+        ) VALUES(?,?,?,?,0,NULL,NULL,NULL,?,?,?,?,?,?)""",
         (
             path,
             digest,
-            str(meta.get("record_class") or "") or None,
-            str(meta.get("document_type") or "") or None,
-            keep_forever,
-            obsolete_status,
-            marked_date,
-            marked_by,
-            str(meta.get("source_record_class") or "") or None,
-            str(meta.get("source_trigger_date") or "") or None,
-            str(meta.get("source_document_type") or "") or None,
-            str(meta.get("source_path") or "") or None,
-            str(meta.get("source_sha256") or "") or None,
-            int(bool(meta.get("legal_hold"))),
+            fields["record_class"],
+            fields["document_type"],
+            fields["source_record_class"],
+            fields["source_trigger_date"],
+            fields["source_document_type"],
+            fields["source_path"],
+            fields["source_sha256"],
+            fields["legal_hold"],
         ),
     )
+
+
+def _matching_rows(c, path, sha256):
+    path = _normalize_store_path(path)
+    digest = str(sha256 or "")
+    by_path = [_row_dict(row) for row in c.execute("SELECT * FROM retention_record_meta WHERE path=?", (path,))]
+    by_hash = [_row_dict(row) for row in c.execute("SELECT * FROM retention_record_meta WHERE sha256=?", (digest,))]
+    return list({(row["path"], row["sha256"]): row for row in by_path + by_hash}.values())
+
+
+def _flagged(rows):
+    return any(row.get("keep_forever") or row.get("legal_hold") for row in rows)
+
+
+def _linked_pair(rows):
+    if len(rows) != 2:
+        return None
+    left, right = rows
+    if left.get("record_class") == "litigation_repository" and right.get("record_class") != "litigation_repository":
+        repo, source = left, right
+    elif right.get("record_class") == "litigation_repository" and left.get("record_class") != "litigation_repository":
+        repo, source = right, left
+    else:
+        return None
+    if (
+        _normalize_store_path(repo.get("source_path")) == source.get("path")
+        and str(repo.get("source_sha256") or "") == str(source.get("sha256") or "")
+    ):
+        return repo, source
+    return None
 
 
 def _lookup_metadata(c, path, sha256, required=False):
@@ -407,22 +470,34 @@ def _lookup_metadata(c, path, sha256, required=False):
         if required:
             raise ValueError("Stored retention metadata is required; disposal is refused.")
         return None
-    path = str(path or "")
+    path = _normalize_store_path(path)
     digest = str(sha256 or "")
-    by_path = [_row_dict(row) for row in c.execute("SELECT * FROM retention_record_meta WHERE path=?", (path,))]
-    by_hash = [_row_dict(row) for row in c.execute("SELECT * FROM retention_record_meta WHERE sha256=?", (digest,))]
-    rows = {(row["path"], row["sha256"]): row for row in by_path + by_hash}
+    rows = _matching_rows(c, path, digest)
     if not rows:
         if required:
             raise ValueError("Stored retention metadata is missing; disposal is refused.")
         return None
-    if len(rows) > 1:
-        classes = {row.get("record_class") for row in rows.values()}
-        types = {row.get("document_type") for row in rows.values()}
-        if len(classes) > 1 or len(types) > 1:
-            raise ValueError("Stored retention metadata disagrees across path and hash; disposal is refused.")
-    exact = rows.get((path, digest))
-    return exact or next(iter(rows.values()))
+    exact = [row for row in rows if row.get("path") == path and row.get("sha256") == digest]
+    if len(exact) != 1:
+        raise ValueError("Same-hash file at an unrecorded path; disposal is refused.")
+    if len(rows) == 1:
+        return exact[0]
+    pair = _linked_pair(rows)
+    if not pair:
+        raise ValueError("Stored retention metadata disagrees across path and hash; disposal is refused.")
+    return exact[0]
+
+
+def _exact_row(c, path, sha256):
+    path = _normalize_store_path(path)
+    digest = str(sha256 or "").strip()
+    row = c.execute(
+        "SELECT * FROM retention_record_meta WHERE path=? AND sha256=?",
+        (path, digest),
+    ).fetchone()
+    if not row:
+        raise ValueError("Stored retention metadata is missing; disposal is refused.")
+    return _row_dict(row)
 
 
 def _disagree(item, meta, field):
@@ -456,12 +531,58 @@ def _source_is_permanent(source_class, source_type, classes):
     return False
 
 
+def _apply_source_class_rules(meta, classes, today):
+    source_class = str(meta.get("record_class") or "").strip()
+    source_entry = classes.get(source_class)
+    if not isinstance(source_entry, dict):
+        raise ValueError("Litigation repository source class is unknown; disposal is refused.")
+    if source_entry.get("legal_hold") is True or meta.get("legal_hold"):
+        raise ValueError("Litigation repository source is under legal hold.")
+    if meta.get("keep_forever"):
+        raise ValueError("Litigation repository source item is permanent.")
+    document_type = str(meta.get("document_type") or "").strip().lower()
+    if source_class == "litigation_other_matters" or source_entry.get("permanent_subset"):
+        if not document_type:
+            raise ValueError("Litigation document type is missing; disposal is refused.")
+        if document_type in _permanent_types(source_entry) or document_type in {"complaint", "answer", "pleading"}:
+            raise ValueError("Complaint, answer, pleading, or other permanent litigation file cannot be deleted.")
+        if document_type not in KNOWN_NON_PERMANENT_DOCUMENT_TYPES:
+            raise ValueError("Litigation document type is unknown; disposal is refused.")
+
+
+def _linked_repository_blocks_source(c, source, classes, today):
+    rows = _matching_rows(c, source.get("path"), source.get("sha256"))
+    pair = _linked_pair(rows)
+    if not pair:
+        return
+    repo, linked_source = pair
+    if linked_source.get("path") != source.get("path") or linked_source.get("sha256") != source.get("sha256"):
+        return
+    marked = None
+    try:
+        marked = _valid_kevin_mark(repo, today)
+    except ValueError:
+        raise ValueError("Source deletion refused while a linked repository copy is marked with an invalid date.")
+    if marked is None:
+        raise ValueError("Source deletion refused while a linked repository copy is unmarked.")
+    hold_years = classes.get("litigation_repository", {}).get("hold_years")
+    until = _add_years(marked, hold_years if isinstance(hold_years, int) else 4)
+    if today <= until:
+        raise ValueError("Source deletion refused while a linked repository copy is still inside its 4 years.")
+
+
 def _check_litigation_rules(item, record_class, entry, classes, c, today):
+    if c is not None:
+        rows = _matching_rows(c, item.get("path"), item.get("sha256"))
+        if _flagged(rows):
+            raise ValueError("Stored keep_forever or legal_hold refuses deletion.")
     meta = _lookup_metadata(c, item.get("path"), item.get("sha256"), required=False)
     stored_class = str((meta or {}).get("record_class") or "").strip()
     effective = stored_class or record_class
     if stored_class and stored_class != record_class:
         raise ValueError("Record class disagrees with stored record metadata.")
+    if meta and stored_class != "litigation_repository":
+        _linked_repository_blocks_source(c, meta, classes, today)
     if not _needs_litigation_metadata(effective, meta):
         return None
     if meta is None:
@@ -469,13 +590,11 @@ def _check_litigation_rules(item, record_class, entry, classes, c, today):
     for field in ("document_type", "keep_forever", "obsolete_status", "marked_date", "marked_by",
                   "source_record_class", "source_trigger_date", "source_document_type"):
         _disagree(item, meta, field)
-    if meta.get("legal_hold"):
-        raise ValueError(f"Record class {effective!r} is under legal hold.")
+    if meta.get("legal_hold") or meta.get("keep_forever"):
+        raise ValueError("Stored keep_forever or legal_hold refuses deletion.")
     effective_entry = classes.get(effective) or entry
     document_type = str(meta.get("document_type") or "").strip().lower()
     if effective == "litigation_other_matters" or effective_entry.get("permanent_subset"):
-        if meta.get("keep_forever"):
-            raise ValueError("Kevin designated this file for permanent keeping.")
         if not document_type:
             raise ValueError("Litigation document type is missing; disposal is refused.")
         if document_type in _permanent_types(effective_entry) or document_type in {"complaint", "answer", "pleading"}:
@@ -483,6 +602,9 @@ def _check_litigation_rules(item, record_class, entry, classes, c, today):
         if document_type not in KNOWN_NON_PERMANENT_DOCUMENT_TYPES:
             raise ValueError("Litigation document type is unknown; disposal is refused.")
     if effective == "litigation_repository" or effective_entry.get("hold") == REPOSITORY_HOLD:
+        pair = _linked_pair(_matching_rows(c, item.get("path"), item.get("sha256"))) if c is not None else None
+        if pair:
+            _apply_source_class_rules(pair[1], classes, today)
         return _repository_retain_until(meta, effective_entry, classes, c, today)
     return None
 
@@ -513,17 +635,28 @@ def _repository_retain_until(meta, entry, classes, c, today):
     source_entry = classes.get(source_class)
     if not isinstance(source_entry, dict):
         raise ValueError("Litigation repository source class is unknown; disposal is refused.")
+    if source_entry.get("permanent_for") or source_entry.get("conditional"):
+        raise ValueError("Litigation repository source class has permanent_for or conditional rules that are not evaluated.")
     if source_entry.get("legal_hold") is True:
         raise ValueError("Litigation repository source is under legal hold.")
     if _noncomputable_hold(source_entry, source_class) and source_class != "litigation_other_matters":
         raise ValueError("Litigation repository source item is permanent.")
     source_meta = None
-    if meta.get("source_path") or meta.get("source_sha256"):
-        source_meta = _lookup_metadata(c, meta.get("source_path"), meta.get("source_sha256"), required=False)
-        if source_meta and source_meta.get("legal_hold"):
-            raise ValueError("Litigation repository source item is under legal hold.")
-        if source_meta and source_meta.get("keep_forever"):
-            raise ValueError("Litigation repository source item is permanent.")
+    if meta.get("source_path") and meta.get("source_sha256"):
+        source_meta = c.execute(
+            "SELECT * FROM retention_record_meta WHERE path=? AND sha256=?",
+            (_normalize_store_path(meta.get("source_path")), str(meta.get("source_sha256") or "")),
+        ).fetchone()
+        source_meta = _row_dict(source_meta)
+        if source_meta:
+            if str(source_meta.get("record_class") or "") != source_class:
+                raise ValueError("Litigation repository source class disagrees with the linked source row.")
+            if str(source_meta.get("document_type") or "").strip().lower() != source_type:
+                raise ValueError("Litigation repository source document type disagrees with the linked source row.")
+            if source_meta.get("legal_hold"):
+                raise ValueError("Litigation repository source item is under legal hold.")
+            if source_meta.get("keep_forever"):
+                raise ValueError("Litigation repository source item is permanent.")
     if _source_is_permanent(source_class, source_type, classes):
         raise ValueError("Litigation repository source item is permanent.")
     if source_class == "litigation_other_matters":
@@ -549,7 +682,7 @@ def designate_keep_forever(c, request):
     _kevin_gate(request)
     path = str(request.get("path") or "").strip()
     digest = str(request.get("sha256") or "").strip()
-    meta = _lookup_metadata(c, path, digest, required=True)
+    meta = _exact_row(c, path, digest)
     c.execute(
         "UPDATE retention_record_meta SET keep_forever=1 WHERE path=? AND sha256=?",
         (meta["path"], meta["sha256"]),
@@ -565,7 +698,11 @@ def mark_obsolete(c, request):
         raise ValueError("Obsolete mark must be 'obsolete' or 'outdated'.")
     path = str(request.get("path") or "").strip()
     digest = str(request.get("sha256") or "").strip()
-    meta = _lookup_metadata(c, path, digest, required=True)
+    meta = _exact_row(c, path, digest)
+    if meta.get("record_class") != "litigation_repository":
+        raise ValueError("Only a litigation_repository row can be marked obsolete or outdated.")
+    if meta.get("obsolete_status") or meta.get("marked_date") or meta.get("marked_by"):
+        raise ValueError("Repository item is already marked; re-marking is refused.")
     marked_date = _today()
     c.execute(
         """UPDATE retention_record_meta
@@ -581,7 +718,9 @@ def unmark_obsolete(c, request):
     _kevin_gate(request)
     path = str(request.get("path") or "").strip()
     digest = str(request.get("sha256") or "").strip()
-    meta = _lookup_metadata(c, path, digest, required=True)
+    meta = _exact_row(c, path, digest)
+    if meta.get("record_class") != "litigation_repository":
+        raise ValueError("Only a litigation_repository row can be unmarked.")
     c.execute(
         """UPDATE retention_record_meta
            SET obsolete_status=NULL, marked_date=NULL, marked_by=NULL
@@ -599,6 +738,8 @@ def removal_queue(c, register=None):
     rows = c.execute("SELECT * FROM retention_record_meta WHERE record_class=?", ("litigation_repository",)).fetchall()
     for row in rows:
         meta = _row_dict(row)
+        if _flagged(_matching_rows(c, meta.get("path"), meta.get("sha256"))):
+            continue
         try:
             retain_until = _repository_retain_until(
                 meta, register["classes"]["litigation_repository"], register["classes"], c, today
@@ -697,6 +838,8 @@ def _check_retention(manifest_files, register, c=None):
             raise ValueError(f"Record class {record_class!r} is missing from the retention register.")
         if entry.get("legal_hold") is True or item.get("legal_hold") is True:
             raise ValueError(f"Record class {record_class!r} is under legal hold.")
+        if c is not None and _flagged(_matching_rows(c, item.get("path"), item.get("sha256"))):
+            raise ValueError("Stored keep_forever or legal_hold refuses deletion.")
         repository_until = _check_litigation_rules(item, record_class, entry, classes, c, today)
         if entry.get("disposable") is False:
             raise ValueError(f"Record class {record_class!r} is not disposable under the retention register.")
