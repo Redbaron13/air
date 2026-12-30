@@ -65,7 +65,7 @@ All 21 section 13 decisions were answered by Kevin on Dec 21, 2026 (including fo
 
 | # | Decision | Resolution |
 | --- | --- | --- |
-| 38 | AIR database, ID service, and AIR primary host | **Decided [K, Dec 30, 2026, 12:40 AM ET]:** self-hosted PostgreSQL 17 on Hetzner `bam-core-02` (`air-db`) is the PRIMARY home for the AIR database, the ID service, and AIR itself. The HPE server is the backup. Neon is no longer the system of record. Supersedes Decision 2B, Dec 21 item 10, and Dec 21 Decision 5 insofar as OPRA data moves to Neon. Connection stays a standard `postgresql://` URL from the environment. |
+| 38 | AIR database, ID service, and AIR primary host | **Decided [K, Dec 30, 2026, 12:39 AM ET]:** self-hosted PostgreSQL 17 on Hetzner `bam-core-02` (`air-db`) is the PRIMARY home for the AIR database, the ID service, and AIR itself. The HPE server is the backup. Neon is no longer the system of record. Supersedes Decision 2B, Dec 21 item 10, and Dec 21 Decision 5 insofar as OPRA data moves to Neon. Connection stays a standard `postgresql://` URL from the environment. Source: Kevin's direct message to Rex IT, Dec 30, 2026, 12:39 AM ET: 'hertzner with hpe as backup'. |
 
 **Count:** 21 section 13 decisions + 16 new (N1–N16) + Decision 38 = **38 numbered items**. Lettered follow-ups remain a separate series. Pending Kevin's final v1.0.0-rc sign-off and live-host checks (`SELECT version();` on self-hosted PostgreSQL 17 on bam-core-02, Paperless-ngx live version on `bamnas`, ASN-on-V01 explanation in follow-up 3, retention register draft by Rose, `mint-ppid` / `RULES.md` update, and R2 bucket confirmation). bamnas hardening stays deferred until the project is complete.
 
