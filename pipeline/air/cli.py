@@ -54,9 +54,11 @@ def main(argv: list[str] | None = None) -> int:
     for _stage in ("describe", "reason", "validate"):
         _p = ai_sub.add_parser(_stage)
         _p.add_argument("--allow-cloud-public", action="store_true")
+        _p.add_argument("--allow-free-cloud", action="store_true")
     synth = ai_sub.add_parser("synthesize")
     synth.add_argument("kind", choices=("video", "model"))
     synth.add_argument("--allow-cloud-public", action="store_true")
+    synth.add_argument("--allow-free-cloud", action="store_true")
 
     review_parser = sub.add_parser("review")
     review_sub = review_parser.add_subparsers(dest="review_command", required=True)
@@ -121,16 +123,17 @@ def _dispatch(root: Path, args) -> dict:
         return sync.sync_library(root, neon=args.neon, target_env=args.env)
     if args.command == "ai" and args.ai_command == "exif":
         return ai.exif(root)
+    allow_cloud = bool(getattr(args, "allow_cloud_public", False) or getattr(args, "allow_free_cloud", False))
     if args.command == "ai" and args.ai_command == "describe":
-        return ai.describe(root, allow_cloud_public=args.allow_cloud_public)
+        return ai.describe(root, allow_cloud_public=allow_cloud)
     if args.command == "ai" and args.ai_command == "reason":
-        return ai.reason(root, allow_cloud_public=args.allow_cloud_public)
+        return ai.reason(root, allow_cloud_public=allow_cloud)
     if args.command == "ai" and args.ai_command == "validate":
-        return ai.validate(root, allow_cloud_public=args.allow_cloud_public)
+        return ai.validate(root, allow_cloud_public=allow_cloud)
     if args.command == "ai" and args.ai_command == "synthesize":
         if args.kind == "video":
-            return ai.synthesize_video(root, allow_cloud_public=args.allow_cloud_public)
-        return ai.synthesize_model(root, allow_cloud_public=args.allow_cloud_public)
+            return ai.synthesize_video(root, allow_cloud_public=allow_cloud)
+        return ai.synthesize_model(root, allow_cloud_public=allow_cloud)
     if args.command == "review" and args.review_command == "tag":
         characteristics = {}
         for item in args.characteristic:

@@ -182,6 +182,8 @@ def _asset_cloud_meta(journal: Journal, target_id: str, scope: str) -> dict:
         return {}
     keys = set(row.keys())
     meta = {
+        "item_id": temp_id,
+        "data_type": row["data_type"] if "data_type" in keys else "media_metadata",
         "sensitivity": row["sensitivity"] if "sensitivity" in keys else ("public" if row["rights_status"] == "cleared" else "unclassified"),
         "cloud_b_allowed": bool(row["cloud_b_allowed"]) if "cloud_b_allowed" in keys else (row["rights_status"] == "cleared" and row["approval_state"] == "APPROVED"),
         "clearance_status": row["rights_status"] if "rights_status" in keys else None,
@@ -243,6 +245,7 @@ def _per_item(root: Path, stage: str, *, allow_cloud_public: bool = False) -> di
     backend = resolve_backend()
     journal = _open(root)
     count = 0
+    queued = 0
     try:
         catalog = journal.tag_catalog()
         targets = _targets(journal)
@@ -257,13 +260,16 @@ def _per_item(root: Path, stage: str, *, allow_cloud_public: bool = False) -> di
                         payload = _reason_one(journal, backend, target_id, scope, kind, catalog, path, asset_meta=meta, allow_cloud_public=allow_cloud_public)
                     else:
                         payload = _validate_one(journal, backend, target_id, scope, kind, path, asset_meta=meta, allow_cloud_public=allow_cloud_public)
+                    if payload.get("queued"):
+                        queued += 1
+                        continue
                     journal.add_pass(target_id, scope, stage, backend, payload)
                     if scope in {"still", "view"} and stage == "validate":
                         _apply_validation(journal, target_id, payload)
                     count += 1
     finally:
         journal.close()
-    return {stage: count, "backend": backend}
+    return {stage: count, "queued": queued, "backend": backend}
 
 
 def _describe_one(journal: Journal, backend: str, target_id: str, scope: str, kind: str, path: str | None, *, asset_meta: dict | None = None, allow_cloud_public: bool = False) -> dict:
@@ -279,7 +285,10 @@ def _describe_one(journal: Journal, backend: str, target_id: str, scope: str, ki
             "Do not include latitude, longitude, capture time, gimbal pitch, or a shot characteristic. "
             f"Media kind: {kind}."
         )
-        model = sanitize_model_output(complete_json(backend, prompt, path, asset_meta=asset_meta, allow_cloud_public=allow_cloud_public))
+        raw = complete_json(backend, prompt, path, asset_meta=asset_meta, allow_cloud_public=allow_cloud_public)
+        if raw.get("queued"):
+            return raw
+        model = sanitize_model_output(raw)
         description = _model_text(model, "description")
         alt_text = _clip(_model_text(model, "alt_text"), ALT_TEXT_LIMIT)
     return _file_record(
@@ -322,7 +331,10 @@ def _reason_one(
             "Do not shorten a tag into a coarse service slug. "
             f"Catalog: {names}. Prior description JSON: {prior or 'none'}."
         )
-        model = sanitize_model_output(complete_json(backend, prompt, path, asset_meta=asset_meta, allow_cloud_public=allow_cloud_public))
+        raw = complete_json(backend, prompt, path, asset_meta=asset_meta, allow_cloud_public=allow_cloud_public)
+        if raw.get("queued"):
+            return raw
+        model = sanitize_model_output(raw)
         requested = model.get("tags")
         if not isinstance(requested, list):
             nested = model.get("content") if isinstance(model.get("content"), dict) else {}
@@ -380,7 +392,10 @@ def _validate_one(journal: Journal, backend: str, target_id: str, scope: str, ki
             "Do not include GPS, capture time, or gimbal pitch. "
             f"Prior description JSON: {prior or 'none'}."
         )
-        result = sanitize_model_output(complete_json(backend, prompt, path, asset_meta=asset_meta, allow_cloud_public=allow_cloud_public))
+        raw = complete_json(backend, prompt, path, asset_meta=asset_meta, allow_cloud_public=allow_cloud_public)
+        if raw.get("queued"):
+            return raw
+        result = sanitize_model_output(raw)
         score = _clamp_unit(result.get("agreement_score"))
         alt_text = _clip(_model_text(result, "alt_text"), ALT_TEXT_LIMIT)
         reasoning = _model_text(result, "reasoning")
@@ -457,6 +472,8 @@ def synthesize_video(root: Path, *, allow_cloud_public: bool = False) -> dict:
             if missing:
                 continue
             summary = _combined_summary(backend, "video", parts, asset_meta=_asset_cloud_meta(journal, asset["temp_id"], "video"), allow_cloud_public=allow_cloud_public)
+            if isinstance(summary, dict) and summary.get("queued"):
+                continue
             payload = _combined_record(journal, asset["temp_id"], "video", "video", parts, summary, backend)
             journal.add_pass(asset["temp_id"], "video", "synthesize", backend, payload)
             journal.update_asset(asset["temp_id"], workflow_state="SYNTHESIZED")
@@ -498,12 +515,16 @@ def synthesize_model(root: Path, *, allow_cloud_public: bool = False) -> dict:
                 continue
             member_metas = [_asset_cloud_meta(journal, member["temp_id"], "still") for member in members]
             set_meta = {
+                "item_id": item["set_id"],
+                "data_type": "media_metadata",
                 "sensitivity": "public" if member_metas and all(m.get("sensitivity") == "public" for m in member_metas) else "unclassified",
                 "cloud_b_allowed": bool(member_metas) and all(m.get("cloud_b_allowed") is True for m in member_metas),
                 "clearance_status": "cleared" if member_metas and all(m.get("clearance_status") == "cleared" for m in member_metas) else "unchecked",
                 "gps_stripped": bool(member_metas) and all(m.get("gps_stripped") is True for m in member_metas),
             }
             summary = _combined_summary(backend, "model", parts, asset_meta=set_meta, allow_cloud_public=allow_cloud_public)
+            if isinstance(summary, dict) and summary.get("queued"):
+                continue
             payload = _combined_record(journal, item["set_id"], "model_set", "model3d", parts, summary, backend)
             journal.add_pass(item["set_id"], "model_set", "synthesize", backend, payload)
             written += 1
@@ -512,7 +533,7 @@ def synthesize_model(root: Path, *, allow_cloud_public: bool = False) -> dict:
     return {"model_sets": written, "backend": backend}
 
 
-def _combined_summary(backend: str, kind: str, parts: list[dict], *, asset_meta: dict | None = None, allow_cloud_public: bool = False) -> str:
+def _combined_summary(backend: str, kind: str, parts: list[dict], *, asset_meta: dict | None = None, allow_cloud_public: bool = False) -> str | dict:
     if backend == "skip":
         return f"Combined {len(parts)} {kind} parts. Vision backend skipped. Individual records were kept."
     result = complete_json(
@@ -524,6 +545,8 @@ def _combined_summary(backend: str, kind: str, parts: list[dict], *, asset_meta:
         asset_meta=asset_meta,
         allow_cloud_public=allow_cloud_public,
     )
+    if result.get("queued"):
+        return result
     return str(result.get("summary") or result.get("note") or "Combined read recorded.")
 
 

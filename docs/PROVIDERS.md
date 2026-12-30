@@ -11,7 +11,7 @@ Production cutover is unchanged: leave `AIRFILE_MODE` unset or set it to `pilot`
 | `sqlite` (default when `DATABASE_URL` is empty) | `AIR_SQLITE_PATH` optional | Local SQLite journal. `pipeline/air/journal.py` remains the offline system of record. |
 | `postgres` | `DATABASE_URL` | Any Postgres, including the Compose service in `docker-compose.yml`. |
 | `supabase` | `SUPABASE_DB_URL` | Supabase Postgres pooler or direct connection. |
-| `neon` | `DATABASE_URL_BAM_PIPELINE` / `NEON_DATABASE_URL` when `AIR_DB_ENV=prod`; `DATABASE_URL_BAM_PIPELINE_DEV` only when `AIR_DB_ENV=dev` | Neon 26-table media-analysis DB. Unset `AIR_DB_ENV` fails closed. **Never** falls back to `DATABASE_URL_BAM_REGISTRY` (48-table ID authority DB). |
+| `neon` | `DATABASE_URL_BAM_PIPELINE` / `NEON_DATABASE_URL` when `AIR_DB_ENV=prod`; `DATABASE_URL_BAM_PIPELINE_DEV` only when `AIR_DB_ENV=dev` | Neon 26-table media-analysis DB. Unset `AIR_DB_ENV` fails closed. **Never** falls back to `DATABASE_URL_BAM_REGISTRY` (53-table ID authority DB). |
 | `cloudsql` | `CLOUDSQL_DATABASE_URL` | Google Cloud SQL for PostgreSQL, including a `/cloudsql/PROJECT:REGION:INSTANCE` host. |
 
 Examples, with placeholders only:
@@ -35,6 +35,16 @@ CLOUDSQL_DATABASE_URL=postgresql://USER:PASSWORD@/DATABASE?host=/cloudsql/PROJEC
 ```
 
 `pipeline/air/sync.py` copies the same snapshot into whichever Postgres URL is selected. It does not import a Supabase, Neon, or Google client. An unset URL skips the remote copy and leaves the SQLite journal in place.
+
+## Cloud AI fallback
+
+| Variable | Values | What it does |
+|---|---|---|
+| `AIR_CLOUD_FALLBACK` | `off` (default) or `nonsensitive` | `off` never sends an item to cloud because local Ollama is down. `nonsensitive` may use the cloud backend only when the local Ollama health check fails **and** the item type is allowlisted (`media_metadata`, `captions`, `public_docs`). OPRA, legal, medical, benefits, and `priv.*` stay queued until local Ollama is back. Any other value refuses to start. |
+| `CF_AI_GATEWAY_URL` | HTTPS URL from the environment | Cloud endpoint. No URL is hardcoded. |
+| `CF_AI_GATEWAY_TOKEN` | token from the environment | Cloud token. Never logged. |
+
+The existing `--allow-cloud-public` / `--allow-free-cloud` override and the public / cleared / GPS-stripped cloud gate still apply. Fallback logs one line with item id, item type, backend, and reason. It does not log content or secrets.
 
 ## Storage and backup
 
