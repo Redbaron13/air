@@ -10,13 +10,13 @@
 
 ## 1. Master Ranked Recommendations Table
 
-### Rank 1 — [P0 SECURITY] Un-deferred NAS / Account / Cloud Hardening Before Any Real Data
-- **Problem / Evidence:** `17 Access and Go-Live Security Gate.md` un-deferred 2FA, secret vaulting, `rokbot` split, and `UGREENlink` hardening ahead of real data/cloud credentials; older `23 Deferred Final Tasks.md` still records the superseded deferral.
-- **Recommended Solution:** Enforce all 8 items in `17` **before** enabling `AIRFILE_MODE=production`, connecting Backblaze B2/R2/Neon credentials, or running live NAS ingest (`2FA` on `bamadmin`/cloud/GitHub, secrets in OS/password vault, `rokbot` split into named operator accounts, `UGREENlink` hardened with UPnP/WebDAV/FTPS/NFS off, `cloud_b_allowed=false` default for sensitive classes).
+### Rank 1 — [P0 SECURITY] bamnas hardening deferred until project completion
+- **Problem / Evidence:** Earlier v0.9.1 text treated 2FA, secret vaulting, `rokbot` split, and `UGREENlink` hardening as un-deferred P0 gates. Kevin's Dec 29, 2026 ruling keeps that bamnas hardening deferred until the project is complete, consistent with Dec 21 Decision 16.
+- **Recommended Solution:** Keep the `17` / `23` checklist as the deferred to-do list. Do not treat bamnas hardening as a go-live or ingest blocker. Keep `cloud_b_allowed=false` default for sensitive classes.
 - **Alternate Option:** Tailscale-only remote access with `UGREENlink` turned **completely off**.
 - **Why Recommended:** Hardening `UGREENlink` keeps your backup out-of-band recovery path alive if Tailscale breaks, while still closing the worst unauthenticated/shared-admin risks.
 - **Overall Impact:** Prevents catastrophic credential leak, unattributed admin edits, and cloud exposure of privileged/OPRA/medical records.
-- **Status:** **Approval Gate / Live Host Required** (cannot be done from repo).
+- **Status:** **Deferred until project completion** (Kevin, Dec 29, 2026). Checklist retained; not a go-live or ingest blocker.
 
 ### Rank 2 — [P0 INFRA] Safe HPE `OAISYS1` Hardware Maintenance Wait → Read-Only Forensic Triage → Proxmox Cutover
 - **Problem / Evidence:** `31 HP Server Diagnostics and Proxmox Cutover Plan.md` confirms Proxmox VE is **not** yet installed on `OAISYS1` *(private LAN management IP redacted from public repo)*, and hardware/firmware prerequisites must complete before diagnostics.
@@ -74,10 +74,10 @@
 - **Overall Impact:** Eliminates the NAS-only SMB bottleneck without risking split-brain counters.
 - **Status:** **Decision 2B Locked (LAN-first: HP Proxmox VM 102 PRIMARY → Hetzner Standby #1 → `bamnas` Standby #2)**; Stage 2 build pending.
 
-### Rank 8 — [P1 SPEC GAP] `TT-ID` Post-`259,999` Rollover & ASCII Sort Anomaly
-- **Problem / Evidence:** `02` §3.23 warns at `>=80%` (`208,000`) and specifies rolling to `TT{L}{NNNNN}`, but our sandbox test proved **all three naive candidates** (`TTA00001` 20-char, `TT2A00001` 21-char, `TT260000` 20-char) sort **before** `TTZ9999-...` under ASCII string sorting!
-- **Recommended Solution:** Adopt fixed **5-digit `TT{L}{NNNNN}`** (`2,599,999` cap) **before issuing real ID #1** — costs 1 extra character and eliminates rollover code forever! *(If keeping 19-char `TT{L}{NNNN}`, sort exclusively by `ids.tt_item.seq_val` in SQL/UI and restart rollover at `TTA00001`.)*
-- **Alternate Option:** Keep 19-char `TT{L}{NNNN}` up to `259,999` and trigger manual rollover at 80% warning.
+### Rank 8 — [P1 SPEC GAP] `TT-ID` fixed 5-digit format (Decision 1A)
+- **Problem / Evidence:** A 4-digit `TT{L}{NNNN}` sequence hits `259,999` and a later 20-char rollover would sort before leftover 19-char IDs under ASCII.
+- **Recommended Solution:** Use locked Decision 1A fixed **5-digit `TT{L}{NNNNN}`** (20 chars, `2,599,999` cap, zero rollover) before issuing real ID #1.
+- **Alternate Option:** Keep a 4-digit sequence and sort only by `ids.tt_item.seq_val`. Decision 1A rejected that in favor of fixed 5-digit IDs.
 - **Why Recommended:** Zero rollover complexity means zero chance of broken sort/lookup during peak season.
 - **Overall Impact:** Prevents broken lexicographic sorting when asset #260,000 arrives.
 - **Status:** **Implemented in PR #20 (Decision 1A)** — fixed 5-digit `TT{L}{NNNNN}` (20 chars, `2,599,999` cap) in `airfile/v1_ids.py` & `22.sql`.

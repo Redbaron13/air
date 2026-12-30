@@ -32,7 +32,7 @@ The BAM record management protocol is the larger manager. The BAM media pipeline
 | Automated file creation script? | Designed as `bamid` backed by `id_service` (Hetzner primary / HP Proxmox standby #1 / `bamnas` standby #2 via `sync.writer_lease` `fencing_epoch`) and Neon PostgreSQL master. PR #17 PP- IDs (including `PP-DOC-...`) are retired into the `expired` schema; `id_service` handles delegated minting for website PPIDs. See [[09 Automated ID and File Creation]]. |
 | BAM pipeline processing? | Working locally in pilot mode for most parts. Several parts are scaffolded or blocked. See [[11 Pipeline Processing Status]]. |
 | The media inventory run? | Approved as cutover Gate 1: read-only, copy-only, pilot, no permanent IDs. See [[12 Media Inventory Run (Gate 1)]]. |
-| Website PPIDs? | Dec 21 & v1.0.0-rc: precursor to the BAM ID, merged PPI v1.3 layout with Dec 11 `LOC` (uppercase) and `SHOOT` (1-hour slot × 4), **6-digit `SEQ` (`000001–999999`)**, `B` Before / `A` After (no slash), unified `_1920w` / `_1080p` / `_thumb` / `_proof` renditions, for example `PP-EOHL-K4P2-NG636-V000001` (illustrative). `PP-` is for the website and `TT` (`TT{L}{NNNN}-{VVV}{RRRRRR}-{C}`) is for pipeline tracking. See [[19 Website PPID Reference]]. |
+| Website PPIDs? | Dec 21 & v1.0.0-rc: precursor to the BAM ID, merged PPI v1.3 layout with Dec 11 `LOC` (uppercase) and `SHOOT` (1-hour slot × 4), **6-digit `SEQ` (`000001–999999`)**, `B` Before / `A` After (no slash), unified `_1920w` / `_1080p` / `_thumb` / `_proof` renditions, for example `PP-EOHL-K4P2-NG636-V000001` (illustrative). `PP-` is for the website and `TT` (`TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}`) is for pipeline tracking. See [[19 Website PPID Reference]]. |
 
 ## Notes in this vault
 

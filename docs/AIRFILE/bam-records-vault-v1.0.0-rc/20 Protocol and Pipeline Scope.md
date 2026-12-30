@@ -31,7 +31,7 @@ BAM record management protocol (the larger manager, this vault)
 |
 +-- BAM media pipeline (sits inside the protocol)
       website PPIDs: merged format (6-digit SEQ), Myra owner; automated id_service may issue for her
-      TT-IDs: TT{L}{NNNN}-{VVV}{RRRRRR}-{C} (19 chars, ISO 7064 Mod 37,36; tracks every item run)
+      TT-IDs: TT{L}{NNNNN}-{VVV}{RRRRRR}-{C} (20 chars, ISO 7064 Mod 37,36; tracks every item run)
       AIRFILE media IDs (WEBID [internal-only], IVID, derivatives; TMP deprecated for new media,
         retained read-only for legacy crosswalks) and client delivery IDs (CLIENT5 prefix)
 ```
@@ -39,11 +39,11 @@ BAM record management protocol (the larger manager, this vault)
 ## Rules between the two levels [R, drawn from Kevin's statement]
 
 1. **Separate registries.** The business-wide registry and the BAM media pipeline each keep their own IDs. Neither writes into the other's registry.
-2. **No shared prefixes.** `PP-` means a website PPID. `TT` (no hyphen after `TT`, i.e., `TT{L}{NNNN}-{VVV}{RRRRRR}-{C}`) means a pipeline tracking ID. Neither prefix is reused for the business-wide registry. The PR #17 `PP-` IDs, including the `PP-` link label on AIRFILE codes (`PP-DOC-...`), are retired to the read-only `expired` schema plus a dated export (N15 resolved Dec 21, 9:29 AM ET), so `PP-` stops meaning three things.
+2. **No shared prefixes.** `PP-` means a website PPID. `TT` (no hyphen after `TT`, i.e., `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}`) means a pipeline tracking ID. Neither prefix is reused for the business-wide registry. The PR #17 `PP-` IDs, including the `PP-` link label on AIRFILE codes (`PP-DOC-...`), are retired to the read-only `expired` schema plus a dated export (N15 resolved Dec 21, 9:29 AM ET), so `PP-` stops meaning three things.
 3. **Links are allowed, merging is not.** A media file can be listed in both places. The link is recorded as a crosswalk row (for example by SHA-256), and neither ID is renamed to match the other.
 4. **The protocol governs both.** Retention, disposition, backups and the deletion gate apply across the protocol, including the media pipeline's files.
 
 ## What is not decided
 
 - The name, format and issuer of the business-wide identifiers (`biz` schema) are not decided here. Kevin said they are another registry for now.
-- *(Resolved Dec 21 / v1.0.0-rc:)* PR #17 expired repository location (N15: read-only `expired` schema + dated export; `PP-DOC-...` retired) and TT-ID format (N13: `TT{L}{NNNN}-{VVV}{RRRRRR}-{C}`, ISO 7064 Mod 37,36; see [[26 Revised AIRFILE Specification (BAM Media Pipeline)]]).
+- *(Resolved Dec 21 / v1.0.0-rc:)* PR #17 expired repository location (N15: read-only `expired` schema + dated export; `PP-DOC-...` retired) and TT-ID format (N13: `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}`, ISO 7064 Mod 37,36; see [[26 Revised AIRFILE Specification (BAM Media Pipeline)]]).

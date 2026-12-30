@@ -238,7 +238,7 @@ Myra stays in charge as owner and approver: she reviews exceptions, approves QC 
 *(Resolved Dec 21, 2026 & v0.9.1/v1.0.0-rc:)*
 - **Cloud master:** Neon Postgres (separate database from website tables; nightly dumps to NAS + Backblaze B2 with ≥60–90 day object lock).
 - **PPID issuing for Myra:** Approved — `id_service` may issue merged website PPIDs on Myra's behalf.
-- **TT-ID format, check & issuer:** `TT{L}{NNNN}-{VVV}{RRRRRR}-{C}` (19 chars, ISO 7064 Mod 37,36, opaque 3-char Crockford `VVV`), issued by `id_service`; `D###`/`V###` stored in `ids.tt_item.relation_label` column (not ID suffix) with `parent_tt_uid` branching DAG.
+- **TT-ID format, check & issuer:** `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}` (20 chars, ISO 7064 Mod 37,36, opaque 3-char Crockford `VVV`), issued by `id_service`; `D###`/`V###` stored in `ids.tt_item.relation_label` column (not ID suffix) with `parent_tt_uid` branching DAG.
 - **ID service placement (Decision 2B):** Primary on HP Proxmox VM 102, Standby #1 on Hetzner, Standby #2 on `bamnas`, fenced by `sync.writer_lease` (`fencing_epoch`).
 - **Offline issuing:** Intake/hashes/notes freely; sequential IDs offline only from non-overlapping `sync.sequence_block` ranges; random IDs offline only as `provisional` until cloud confirmation.
 

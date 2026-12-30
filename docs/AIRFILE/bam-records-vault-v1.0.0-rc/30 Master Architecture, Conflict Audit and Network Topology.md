@@ -9,7 +9,7 @@ owner: roK
 # AIRFILE Master Architecture, Conflict Audit & Network Topology
 
 **Labels used honestly throughout:**
-- **`[V]` Verified in vault** — Directly confirmed inside `AIRFILE-Obsidian-Project` (`bam-records-vault-v0.9.2/` or `Historical/`).
+- **`[V]` Verified in vault** — Directly confirmed inside `AIRFILE-Obsidian-Project` (`bam-records-vault-v1.0.0-rc/` or `Historical/`).
 - **`[R]` Recommended target architecture** — Engineering design proposed for systems newly named by Kevin.
 - **`[U]` Unverified / verify on live host** — Hardware specs, LAN/Tailscale IPs, OS versions, or VM/CT IDs **not documented in the vault** (must be read from live hosts; never fabricated).
 
@@ -17,7 +17,7 @@ owner: roK
 
 ## 1. Full Conflict Audit: Remaining vs. Resolved Conflicts
 
-### 1.1 Remaining Conflicts **Still Inside** `bam-records-vault-v0.9.2/`
+### 1.1 Remaining Conflicts **Still Inside** `bam-records-vault-v1.0.0-rc/`
 
 Only the banners/headers and core sections of `00`, `02`, `03`, `04`, `10`, `17`, `22`, `24`, `26`, `27`, `28`, `29`, and `Changelog` were updated in v0.9.1/v0.9.2. **The body text of `26` (§2–§15), `02`, and 16 sibling notes still contains stale v0.8/v0.9 text that contradicts the v0.9.1/v0.9.2 rules:**
 
@@ -26,14 +26,14 @@ Only the banners/headers and core sections of `00`, `02`, `03`, `04`, `10`, `17`
 | **Raw `consume/` typo in banner!** | `26`:25, `15`:39, `15`:81 | `paperless/consume/kevin-drop/` & `paperless/consume/` | **`paperless/staging/kevin-drop/`** → `svc-records` → Paperless REST API (`29`, `03`, `17`:19) |
 | **Version headers & "unanswered 21"** | `00`:12/30/59, `01`:3/59, `13`:11/15/76, `14`:40, `18`:49, plus frontmatter on `05`–`09`, `11`–`16`, `18`–`20`, `23`, `25` | `version: 0.8`; *"No recorded answer to the 21 decisions"*; *"34 open decisions"* | All 21 decisions answered Dec 21 (`14`:41–97); active spec is **v0.9.2/v0.9.3** |
 | **`TMP` active vs deprecated** | `01`:34, `02`:31/104–126, `09`:13/47–55, `26`:58/72/90/107/112/131/215–231/449/467 | Lists `TMP` as active S3 stage (`5–600` batch, `a0001`, check after 1st digit) | **`TMP` deprecated for new runs**; `TT-ID` is sole pre-master tracking ID (`28`:51–57) |
-| **`TT-ID` format & check algo** | `02`:50/277/313–320/334, `09`:81, `19`:123, `20`:49, `21`:184, `26`:129/149–214/453–463 | Calls `TT-ID` *"open (N13)"*, 18-char `TT{NNNN}{L}`, CRC-32 mod 36 + neighbor rule, SemVer-coupled `VVV`, wrong `259,974` cap (`21`:184), bad `A|F|Z` shape example (`26`:164) | **`TT{L}{NNNN}-{VVV}{RRRRRR}-{C}`** (19 chars, natural sort, **ISO 7064 Mod 37,36**, neighbor rule dropped, opaque 3-char Crockford `VVV`, `259,999` cap) |
+| **`TT-ID` format & check algo** | `02`:50/277/313–320/334, `09`:81, `19`:123, `20`:49, `21`:184, `26`:129/149–214/453–463 | Calls `TT-ID` *"open (N13)"*, 18-char `TT{NNNN}{L}`, CRC-32 mod 36 + neighbor rule, SemVer-coupled `VVV`, wrong `259,974` cap (`21`:184), bad `A|F|Z` shape example (`26`:164) | **`TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}`** (20 chars, natural sort, **ISO 7064 Mod 37,36**, neighbor rule dropped, opaque 3-char Crockford `VVV`, `2,599,999` cap) |
 | **CRC-32 mod 26 examples** | `02`:32–43/65–88/130/141/156/189, `26`:132/140/235/242/455 | `W-7KQ2M9XD-I`, `DOC-0000001-H`, `ARC-2026-00001-K`, `CKO-3VJ8T4RP-W` | **ISO 7064 Mod 37,36**: `W-7KQ2M9XD-T`, `DOC-0000001-A`, `ARC-2026-00001-Z`, `CKO-3VJ8T4RP-M` |
 | **`PPID` capacity, `B/A`, `4-hour block`, `_w1440`** | `02`:46/234/256–266, `19`:39/43/80, `26`:250–261 | 4-digit `SEQ` (`9,999`), `B/A` slash, `"4-hour blocks"`, `mtime` fallback, `_w1440`, `"Myra only"` minter | **6-digit `SEQ` (`999,999`)**, `B` Before / `A` After, **`1-hour slot × 4`**, **no `mtime` fallback**, unified **`_1920w`**, `id_service` delegated minting |
 | **`WEBID` public exposure** | `02`:134 | *"Allowed in published filenames"* | **Internal-only** (`02`:353, `28`:73); site uses `PPID`, clients use `CLIENT5-...` |
 | **`4Kp2` / `#Aa#` factual note** | `02`:227 vs `230`, `25`:243, `26`:540 | Claims `4Kp2` violated Dec 11 pattern | `#Aa#` **was** in Dec 11 (`02`:227); uppercase cap is **202,800** w/ `#AA#` vs **135,200** w/o |
 | **Authority & OPRA DB split** | `01`:21, `05`:36/40/44/52, `09`:65, `15`:55/121/131 | `bamid` NAS-local SQLite only; `svc-ingest` sole writer; `R_OPRA/_admin/opra.sqlite`; `svc-rose` removal proposed; OPRA Paperless copies off | **Neon Postgres master + Hetzner/HP `id_service` primary / `bamnas` standby** (`sync.writer_lease` fencing); `opra.*` in Postgres; `svc-rose` kept w/ audit |
 | **`G_OriginalMedia` layout** | `01`:24, `06`:38, `07`:22, `08`:23–24, `10`:24, `15`:27–29, `26`:348–350 | `{BAM|PER}/YYYY/YYYY-MM-DD_{job}/` | **Preserve real Lightroom layout** (`YYYY/YY-MM/YY-MM-DD/`), read-only SMB (`27`:23) |
-| **Security & B2 Cloud default** | `23` (entire file!), `26`:468, `15`:108 | 2FA/vaulting/UGREENlink **deferred**; privileged/medical/benefits **default ON** in B2; `30-day` snapshots | **Un-deferred P0 pre-real-data** (`17`); **`cloud_b_allowed = false`** default for sensitive classes; **≥60–90 day B2 object lock** (`10`:29) |
+| **Security & B2 Cloud default** | `23` (entire file!), `26`:468, `15`:108 | 2FA/vaulting/UGREENlink **deferred**; privileged/medical/benefits **default ON** in B2; `30-day` snapshots | **bamnas hardening deferred until project completion** (`17`, `23`); **`cloud_b_allowed = false`** default for sensitive classes; **≥60–90 day B2 object lock** (`10`:29) |
 | **Cold Tier & Deletion Gate** | `08`:45–48, `16`:16/20/26, `07`:34/41–45, `26`:474–477 | 5 TB Cold drive; literal every-member offsite readback; `OPRA: Kevin only` vs 8 approvers; `bamadmin` vs `KevinBaron` | Cold needs **≥16 TB** (or scoped tiers); pack-level `restic check --read-data-subset`; 8 approvers = permanent archival only; `bamadmin` break-glass |
 | **NLE `projects/` path** | `27`:115 vs `15`:29 | `M_Medialibrary/<job_id>/projects/` vs `current/<job_id>/` | Standardize on **`M_Medialibrary/current/<job_id>/projects/`** |
 | **Stale `22.md` §11 & `26` §9.2–9.3** | `22.md`:165/226–233, `26`:385–405 | Lists decided Neon/HA/tables as *"open / not yet in v0.8 SQL"* | All implemented in `22.sql` v0.9.1/v0.9.2 (48 tables) |
@@ -54,9 +54,9 @@ Only the banners/headers and core sections of `00`, `02`, `03`, `04`, `10`, `17`
 - `T_Transfer` "emptied after routing" → **Deletion gate required** *(Dec 21)*
 - IVID worker list vs spec list → **Spec default set `00,03,04,07,09,20,25,29`** *(Dec 21)*
 - Client 14d link + `WEBID` → **30d link + `{CLIENT5}-[{JOB}-]{DELIV4}[-S{NN}]_{SEQ}.{ext}`** *(Dec 21 / v0.9.1)*
-- Weak `CRC-32 mod 26/36` + neighbor rule + SemVer-coupled `VVV` + 4-digit `PPID` → **ISO 7064 Mod 37,36 + `TT{L}{NNNN}-{VVV}{RRRRRR}-{C}` + opaque `VVV` + 6-digit `PPID`** *(v0.9.1)*
+- Weak `CRC-32 mod 26/36` + neighbor rule + SemVer-coupled `VVV` + 4-digit `PPID` → **ISO 7064 Mod 37,36 + `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}` + opaque `VVV` + 6-digit `PPID`** *(v0.9.1)*
 - 8 v0.8 SQL bugs + precursor-PPID FK / S2 false-dup bug + 0-byte poisoning → **Fixed in `22.sql` v0.9.1** *(verified 11/11 tests)*
-- Deferred security / 30d B2 lock → **Un-deferred P0 + ≥60–90d object lock** *(v0.9.1)*
+- 30d B2 lock → **≥60–90d object lock** *(v0.9.1)*. bamnas hardening stays **deferred until project completion** (Kevin, Dec 29, 2026).
 - Direct `paperless/consume/` + V02 ASN crash + MD5/PDF/A + missing Tika/Gotenberg + `K_Personal` double-copy → **API-first Paperless (`29`) + `pdfa_sha256`** *(v0.9.2)*
 
 ---
@@ -94,7 +94,7 @@ flowchart TD
     end
 
     subgraph MEDIA["3A. BAM MEDIA PIPELINE (S3-S10)"]
-        TT["Mint TT-ID (ISO 7064 Mod 37,36)<br/>TT{L}{NNNN}-{VVV}{RRRRRR}-{C}"]
+        TT["Mint TT-ID (ISO 7064 Mod 37,36)<br/>TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}"]
         SC["Link sidecars in ids.sidecar<br/>.xmp / .srt / .lrf / .thm / .aae / .cube"]
         GRP["Group Mission Sets (AEB / Pano / WebODM)<br/>Route .drp/.prproj/.psd -> projects/"]
         AI_M["Local Ollama Vision (HP Proxmox)<br/>alt_text + tags + near-dup flag"]
@@ -157,10 +157,10 @@ flowchart TD
 | :--- | :--- | :--- | :--- | :--- |
 | **Arrival (S1 / D0)** | Original untouched (`DJI_0001.DNG`, `Scan_001.pdf`) | `IntakeTag` = **UUIDv7** (RFC 9562 time-ordered); `run_id` = UUIDv7 | `ids.intake`: source path (UTF-8 NFC), source system, device, category hint, timestamp | By `intake_tag`, `run_id`, `source_path`, date |
 | **Hash (S2 / D1)** | Original untouched | `content_id` = **SHA-256** (64 lowercase hex); 0-byte rejected to `quarantined` | `ids.content` (`bytes`, `mime_type`, `content_state`); `ids.file_location` | Exact byte lookup across ALL drives/clouds by `sha256` |
-| **Tracking (S3)** | Original keeps camera name (sidecars keep stem) | **`TT-ID`**: `TT{L}{NNNN}-{VVV}{RRRRRR}-{C}` (19 chars; `L`=`A–Z`, `NNNN`=`0000–9999`, `VVV`=opaque Crockford32, `R`=6 Crockford32, `C`=**ISO 7064 Mod 37,36**) | `ids.tt_item` (seq, version, `mission_set_id`, classification, `parent_tt_uid`); `ids.sidecar` (`.xmp`/`.srt`/`.lrf`/`.thm`) | `ids.lookup` by `TT-ID`, **natural A→Z sort**, sidecar parent hash, mission set |
+| **Tracking (S3)** | Original keeps camera name (sidecars keep stem) | **`TT-ID`**: `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}` (20 chars; `L`=`A–Z`, `NNNNN`=`00000–99999`, `VVV`=opaque Crockford32, `R`=6 Crockford32, `C`=**ISO 7064 Mod 37,36**) | `ids.tt_item` (seq, version, `mission_set_id`, classification, `parent_tt_uid`); `ids.sidecar` (`.xmp`/`.srt`/`.lrf`/`.thm`) | `ids.lookup` by `TT-ID`, **natural A→Z sort**, sidecar parent hash, mission set |
 | **Grouping / Geo** | Original untouched | **`location_id`**: 4 uppercase chars (`K4P2` / `4K2P` / `4KP2` — verify Dec 11 gen); **`shoot_id`**: `DDY##` even / `YDD##` odd (`hour*4 + visit 0..3`, UTC in DB) | `ids.place` (public town), **`priv.place_geo`** (restricted lat/lon/address), `ids.shoot` (`capture_utc`, `tz_offset_min`) | By town, `loc_code`, `shoot_code`, UTC date range (GPS hidden from `id_reader`!) |
 | **Originals (S6)** | `G_OriginalMedia/YYYY/YY-MM/YY-MM-DD/DJI_0001.DNG` | No new ID (verified SHA-256 match) | `ids.file_location` (`storage='g_originalmedia'`, `verified_at`) | Lightroom Smart Collections + `ids.file_location` |
-| **Edits (LR/NLE)** | `REHP_DJI_0001-Hero16x9.tif` + `manifest.json` | New `TT-ID` + **`relation_label`** (`V001`, `V002` / `D001`) + `parent_tt_uid` DAG | `ids.tt_item` confirmed lineage + versioned `ids.sidecar` XMP snapshot | Family root / DAG tree query ("show every crop/edit derived from `TTA0001`") |
+| **Edits (LR/NLE)** | `REHP_DJI_0001-Hero16x9.tif` + `manifest.json` | New `TT-ID` + **`relation_label`** (`V001`, `V002` / `D001`) + `parent_tt_uid` DAG | `ids.tt_item` confirmed lineage + versioned `ids.sidecar` XMP snapshot | Family root / DAG tree query ("show every crop/edit derived from `TTA00001`") |
 | **Master (S8)** | `M_Medialibrary/current/<job_id>/<WEBID>.tif` | **`WEBID`**: `W-XXXXXXXX-C` (8 Crockford32 + **ISO 7064 Mod 37,36**); **internal-only** | `ids.webid`, `ids.job` (`BAM-<CLIENT>-<JOB>`) | Internal lookup via `ids.lookup` (never exposed publicly!) |
 | **Derivatives / IVIDs** | `<WEBID>_1920w.webp`, `<WEBID>_IV00.jpg` | `Derivative` (parent + unified `_<N>w`/`_<N>p`/`_thumb`/`_proof`); `IVID` (`00,03,04,07,09,20,25,29`) | `ids.derivative` (`gps_stripped=true`), `ids.ivid` (`timestamp_ms`, `frame_number`) | By parent `WEBID`, rendition, frame code |
 | **Website (R2/CDN)** | `pp/{PROJ}/PP-{PROJ}-{LOC}-{SHOOT}-{ROLE}{SEQ6}_1920w.webp` | **`PPID`** (6-digit global `SEQ`, `B` Before / `A` After, no check char); linked via `ids.alias` | `ids.website_ppid` (`qc_status`, `kevin_approved`, `privacy_flags`, `alt_text`, `r2_key`, `live_on_site`), `ids.site_slot_assignment` | Slot resolver (`slot_id` → `PPID` → R2 URL); `ids.lookup` finds both `PPID` & linked `WEBID` |
