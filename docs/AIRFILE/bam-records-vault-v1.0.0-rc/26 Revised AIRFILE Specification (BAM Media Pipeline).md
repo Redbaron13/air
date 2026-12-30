@@ -93,7 +93,7 @@ Rules between the two levels [R, drawn from Kevin's statement]:
 | 12:59 PM | Sequence: each letter covers 10,000 numbers, A through Z (`259,999` cap) *(superseded by Decision 1A fixed 5-digit `2,599,999` cap)* | [K] |
 | 1:04 PM | Hyphen after `TT` omitted | [K] |
 | 1:12 PM | Random part is 6 chars *(length revised to **20 chars** in v1.0.0-rc Decision 1A with fixed 5-digit sequence and trailing `-C` check: `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}`)* | [K, refined] |
-| v0.9.1–v1.0.0-rc | Engineering alignment: ISO 7064 Mod 37,36; `TMP` deprecated; `PPID` 6-digit `SEQ` + 1-hr slots; `CLIENT5` + 5-digit pad; 48-table SQL DDL; Lightroom sidecars; `cloud_b_allowed = false` default + ≥60–90d B2 object lock; bamnas hardening deferred until project completion | [v1.0.0-rc] |
+| v0.9.1–v1.0.0-rc | Engineering alignment: ISO 7064 Mod 37,36; `TMP` deprecated; `PPID` 6-digit `SEQ` + 1-hr slots; `CLIENT5` + 5-digit pad; 53-table SQL DDL; Lightroom sidecars; `cloud_b_allowed = false` default + ≥60–90d B2 object lock; bamnas hardening deferred until project completion | [v1.0.0-rc] |
 
 ## 3. Pipeline stages, intake through archive
 
@@ -375,23 +375,23 @@ M_Medialibrary/                  vol2
 - Local copy: SQLite on each device, which works offline and pushes changes when the internet returns.
 - Offline devices record intake, hashes and notes freely. Sequential IDs offline only from reserved number blocks. Random IDs offline only as provisional until the cloud confirms them.
 
-### 9.2 Schemas ([[22 Identifier Database Design]], 6 schemas / 48 tables)
+### 9.2 Schemas ([[22 Identifier Database Design]], 6 schemas / 53 tables)
 
 | Schema | Tables | Holds |
 | --- | --- | --- |
-| `ids` | 36 | Core tables, pipeline IDs, website PPIDs, TT-IDs, sidecars, clients, records, archives, deletion/restore audits, audit log |
+| `ids` | 37 | Core tables, pipeline IDs, website PPIDs, TT-IDs, AIR records, sidecars, clients, records, archives, deletion/restore audits, audit log |
 | `priv` | 1 | Restricted private street addresses & GPS (`priv.place_geo`); never granted to `id_reader` |
 | `opra` | 2 | OPRA cases (`opra.request`, `opra.production`); `opra_reader` only |
-| `biz` | 2 | Business-wide registry (`biz.item`, `biz.item_link`), separate from media pipeline |
+| `biz` | 6 | Business-wide registry (`biz.owner`, `biz.catid`, `biz.nasid_counter`, `biz.item`, `biz.item_catid`, `biz.item_link`), separate from media pipeline |
 | `expired` | 1 | Retired formats (`expired.retired_identifier`, incl. PR #17 PP- IDs & legacy November IDs) |
 | `sync` | 6 | Devices, HA writer lease (`fencing_epoch`), non-overlapping sequence blocks, job queue, change log, applied changes |
 
-### 9.3 Complete Table Inventory (matches [[22 Identifier Database Design.sql]] — 48 tables)
+### 9.3 Complete Table Inventory (matches [[22 Identifier Database Design.sql]] — 53 tables)
 
-- **`ids` (36 tables):** `id_format`, `pipeline_version`, `counter`, `content` (`bytes > 0` + `content_state`), `intake`, `file_location`, `identifier` (`sensitivity`, `cloud_b_allowed`, `environment`), `alias` (single active target), `link`, `sidecar`, `project_code`, `place`, `shoot` (`capture_utc`, `tz_offset_min`), `website_ppid` (6-digit `seq`, `NULLS NOT DISTINCT`, publishing-gate CHECK), `site_slot`, `site_slot_assignment`, `tt_item` (`TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}`, `parent_tt_uid` DAG, `relation_label`), `tmp_id` *(legacy read-only)*, `job`, `webid`, `derivative`, `ivid`, `client` (`CLIENT5`), `delivery_set`, `client_delivery` (5-digit `seq`, `DELIV4` unique per client), `asn_reservation`, `document`, `document_version` (`sha256` + `pdfa_sha256` + 18-status enum), `archive`, `archive_member`, `checkout`, `deletion_audit`, `restore_verification`, `review_queue`, `audit_log` (advisory-locked SHA-256 hash chain), `schema_migration`.
+- **`ids` (37 tables):** `id_format`, `pipeline_version`, `counter`, `content` (`bytes > 0` + `content_state`), `intake`, `file_location`, `identifier` (`sensitivity`, `cloud_b_allowed`, `environment`), `alias` (single active target), `link`, `sidecar`, `project_code`, `place`, `shoot` (`capture_utc`, `tz_offset_min`), `website_ppid` (6-digit `seq`, `NULLS NOT DISTINCT`, publishing-gate CHECK), `site_slot`, `site_slot_assignment`, `tt_item` (`TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}`, `parent_tt_uid` DAG, `relation_label`), `air_record`, `tmp_id` *(legacy read-only)*, `job`, `webid`, `derivative`, `ivid`, `client` (`CLIENT5`), `delivery_set`, `client_delivery` (5-digit `seq`, `DELIV4` unique per client), `asn_reservation`, `document`, `document_version` (`sha256` + `pdfa_sha256` + 18-status enum), `archive`, `archive_member`, `checkout`, `deletion_audit`, `restore_verification`, `review_queue`, `audit_log` (advisory-locked SHA-256 hash chain), `schema_migration`.
 - **`priv` (1 table):** `place_geo`.
 - **`opra` (2 tables):** `request`, `production`.
-- **`biz` (2 tables):** `item`, `item_link`.
+- **`biz` (6 tables):** `owner`, `catid`, `nasid_counter`, `item`, `item_catid`, `item_link`.
 - **`expired` (1 table):** `retired_identifier`.
 - **`sync` (6 tables):** `device`, `writer_lease` (`fencing_epoch`), `sequence_block` (`EXCLUDE USING gist`), `job_queue`, `change_log`, `applied_change`.
 
@@ -476,7 +476,7 @@ Before any real NAS data, live cloud credentials, or real ID minting:
 2. Go-live security gate items that are not bamnas hardening still apply. bamnas hardening items in [[17 Access and Go-Live Security Gate]] and F1 in [[23 Deferred Final Tasks]] stay deferred until the project is complete.
 3. Repo production gates: `AIRFILE_MODE` out of pilot, pinned issuer (`id_service` sole writer), independent ledger, separate operator and restore secrets.
 4. Read-only `bamnas` `G_OriginalMedia` + macOS `.lrcat` audit & Gate 1 inventory run completed and signed.
-5. Identifier database (48 tables, 6 schemas) applied on verified Neon PostgreSQL 15+ server + offline SQLite contract + nightly dumps + **≥60–90 day B2 object lock** + V3 restore test passed.
+5. Identifier database (53 tables, 6 schemas) applied on verified Neon PostgreSQL 15+ server + offline SQLite contract + nightly dumps + **≥60–90 day B2 object lock** + V3 restore test passed.
 6. ID service running on Hetzner with `bamnas` standby tested for failover (`sync.writer_lease` fencing epoch) using isolated training DB/branch.
 7. `mint-ppid` updated/retired into `id_service`, `RULES.md` updated, and Doc `24` sent to Myra.
 
@@ -524,7 +524,7 @@ Item 5 of the follow-up guide was held at 10:21 AM ("5 may change based on curre
 | `02` 3.18/3.22, `25` line 243 | Claimed `4Kp2` was a typo breaking `#A#A` / `digit-letter-digit-letter`; some drafts showed `4KP2` | Dec 11 digit-first pattern **`#Aa#`** (`digit-UPPER-lower-digit`) **matched `4Kp2`** (not a typo). Kevin locked uppercase **`4K2P`** at Dec 21, 10:21 AM; SQL `ids.place` accepts both `4K2P` and `4KP2` | `4K2P` (with `#Aa#` misread corrected) |
 | `21` line 184 *(historical)* | `26 × 9,999 = 259,974` cap & `TT-{L}{NNNN}-{VVV}{C}{RRRRRRRR}` | Corrected later to Decision 1A fixed 5-digit `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}` | `2,599,999` + `v1.0.0-rc` shape |
 | `22` section 11 *(v0.8)* | Neon, PPID issuing for Myra, service location, offline issuing listed as open | All approved Dec 21, 10:21 AM | Updated in `22` `v1.0.0-rc` |
-| `22` SQL *(v0.8)* | Missing `pipeline_version`, `client`, `client_delivery`, `priv.place_geo`, `opra.*`, `writer_lease` | Fixed in `22 Identifier Database Design.sql` (48 tables, 6 schemas) | Full 48-table DDL |
+| `22` SQL *(v0.8)* | Missing `pipeline_version`, `client`, `client_delivery`, `priv.place_geo`, `opra.*`, `writer_lease` | Fixed in `22 Identifier Database Design.sql` (53 tables, 6 schemas) | Full 53-table DDL |
 | `23` *(v0.8)* | Security hardening deferred (`F1`) | **Deferred until project completion** (Kevin, Dec 29, 2026) | [[23 Deferred Final Tasks]] |
 | `09` *(prior draft)* | PPID exception limited to Myra | `id_service` may issue for Myra (10:21 AM) | Decision Log |
 | Earlier chat examples | `TT0001A-KK7N3HEAE2`, `TT0001A-KKA5ZHEAE2` & CRC-32 mod 26/36 examples | Shape only; superseded by ISO 7064 Mod 37,36 | Verified ISO 7064 examples (`-Q`, `-N`, `-T`, `-A`, `-Z`, `-M`) |

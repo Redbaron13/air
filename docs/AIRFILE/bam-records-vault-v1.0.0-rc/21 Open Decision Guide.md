@@ -18,7 +18,7 @@ Back to [[00 Start Here]]. See also [[13 Open Decisions]], [[14 Decision Log]], 
 > - **TMP Deprecated:** Retained read-only for legacy crosswalks; `TT-ID` is the single pre-master tracking ID for new media.
 > - **PPID & Client Delivery:** `PPID` uses **6-digit `SEQ`** (`000001–999999`), `B`/`A` = Before/After, **1-hour slots × 4**, and unified `_1920w`/`_1080p`/`_thumb`/`_proof` suffixes. Client delivery uses confirmed `{CLIENT5}-[{JOB}-]{DELIV4}[-S{NN}]_{SEQ}.{ext}` with **5-digit `{SEQ}` pad always**.
 > - **Backups & Privacy:** `cloud_b_allowed = false` is the **default** on sensitive classes (explicit opt-in per class/folder); Backblaze B2 uses **≥60–90 day object lock**.
-> - **Database & Accounts:** Neon Postgres (**48 tables**, 6 schemas incl. `priv.place_geo`, `opra.*`, `sync.writer_lease`) with `id_service` sole writer; `bamadmin` and `KevinBaron` are separate protected accounts; digit-first loc code locked as `4K2P` (note Dec 11 `#Aa#` matched `4Kp2`).
+> - **Database & Accounts:** Neon Postgres (**53 tables**, 6 schemas incl. `priv.place_geo`, `opra.*`, `sync.writer_lease`) with `id_service` sole writer; `bamadmin` and `KevinBaron` are separate protected accounts; digit-first loc code locked as `4K2P` (note Dec 11 `#Aa#` matched `4Kp2`).
 
 **Status:** Historical Dec 21 v0.8 decision guide preserved for audit trail; authoritative current specification is in [[26 Revised AIRFILE Specification (BAM Media Pipeline)]] (`v1.0.0-rc`). Every option below reflects the options originally presented to Kevin.
 

@@ -192,7 +192,7 @@ class TestV1Identifiers(unittest.TestCase):
             resolve_sync_url(neon=True, environ={"DATABASE_URL_BAM_PIPELINE_DEV": "postgresql://example/bam_pipeline_dev"})
         with self.assertRaisesRegex(ValueError, "AIR_DB_ENV"):
             resolve_sync_url(neon=True, environ=both)
-        # DATABASE_URL_BAM_REGISTRY is for the separate 48-table ID DB — must NOT leak into 26-table media sync!
+        # DATABASE_URL_BAM_REGISTRY is for the separate 53-table ID DB — must NOT leak into 26-table media sync!
         self.assertIsNone(resolve_sync_url(neon=True, target_env="prod", environ={"DATABASE_URL_BAM_REGISTRY": "postgresql://example/bam-registry"}))
         # Explicit target_env prevents dev/prod cross-fallback
         self.assertEqual(resolve_sync_url(neon=True, target_env="prod", environ=both), "postgresql://example/prod")

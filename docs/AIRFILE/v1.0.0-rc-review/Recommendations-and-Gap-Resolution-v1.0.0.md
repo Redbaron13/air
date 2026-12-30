@@ -26,13 +26,13 @@
 - **Overall Impact:** Eliminates accidental data loss and establishes a reliable LAN compute host for Paperless, Ollama (air-gapped sensitive OCR/summaries), and WebODM.
 - **Status:** **Blocked on Hardware Prerequisites / Human Approval** *(private IP redacted from public repo)*.
 
-### Rank 3 — [P0 DATA INTEGRITY] Verify Live Neon PostgreSQL Version & Lock DB Boundary (`48`-table vs `26`-table)
-- **Problem / Evidence:** `22 Identifier Database Design.sql` defines **48 tables across 6 schemas** (`ids`, `priv`, `opra`, `biz`, `expired`, `sync`, requiring PG 15+ for `NULLS NOT DISTINCT`, `btree_gist`, `pgcrypto`), whereas `pipeline/sql/init_schema.sql` defines **26 `public.*` tables** (media analysis). Global env lists `DATABASE_URL_BAM_REGISTRY` (`bam-registry`, hyphen) and `DATABASE_URL_BAM_PIPELINE` (`bam_pipeline`, underscore), while `pipeline/adapters/database.py` only read `NEON_DATABASE_URL`.
+### Rank 3 — [P0 DATA INTEGRITY] Verify Live Neon PostgreSQL Version & Lock DB Boundary (`53`-table vs `26`-table)
+- **Problem / Evidence:** `22 Identifier Database Design.sql` defines **53 tables across 6 schemas** (`ids`, `priv`, `opra`, `biz`, `expired`, `sync`, requiring PG 15+ for `NULLS NOT DISTINCT`, `btree_gist`, `pgcrypto`), whereas `pipeline/sql/init_schema.sql` defines **26 `public.*` tables** (media analysis). Global env lists `DATABASE_URL_BAM_REGISTRY` (`bam-registry`, hyphen) and `DATABASE_URL_BAM_PIPELINE` (`bam_pipeline`, underscore), while `pipeline/adapters/database.py` only read `NEON_DATABASE_URL`.
 - **Recommended Solution:**
   1. Run `SELECT version();` on Neon to verify PG 15+ and extension availability.
-  2. Keep the **48-table Identifier Authority DB** strictly separate (`bam-registry` / `DATABASE_URL_BAM_REGISTRY`) from the **26-table Media Analysis DB** (`bam_pipeline` / `DATABASE_URL_BAM_PIPELINE`) and from the website DB & `paperless_app` DB.
+  2. Keep the **53-table Identifier Authority DB** strictly separate (`bam-registry` / `DATABASE_URL_BAM_REGISTRY`) from the **26-table Media Analysis DB** (`bam_pipeline` / `DATABASE_URL_BAM_PIPELINE`) and from the website DB & `paperless_app` DB.
   3. Update `database.py:resolve_sync_url()` to accept `DATABASE_URL_BAM_PIPELINE` / `DATABASE_URL_BAM_PIPELINE_DEV` while **refusing** fallback to `DATABASE_URL_BAM_REGISTRY`.
-- **Alternate Option:** Merge all 26 + 48 tables into one Postgres DB under separate schemas (`analysis.*`, `ids.*`, etc.).
+- **Alternate Option:** Merge all 26 + 53 tables into one Postgres DB under separate schemas (`analysis.*`, `ids.*`, etc.).
 - **Why Recommended:** Separate databases enforce hard credential isolation — a compromised media-analysis or website token **can never write to `ids.*` counters or read `opra.*`/`priv.place_geo`**.
 - **Overall Impact:** Unblocks Stage 1 DDL deployment without risking cross-service privilege escalation.
 - **Status:** **Partially Applied in This PR** (`pipeline/adapters/database.py` + unit test added); live `SELECT version();` & Neon staging DDL remain **Approval Gate**.
@@ -170,7 +170,7 @@
 | :--- | :--- | :--- | :--- |
 | **T0 (Done)** | Pure-stdlib synthetic sandboxes | `35` tests (`air-id-issuer-sandbox`) + `14` tests (`air-intake-preservation-sandbox`) = **`49/49 OK`** | All invariants, faults, concurrency & backup/restore verified offline. |
 | **T1 (This PR)** | CI hardening (`airfile.yml`) | Add `media-review/tests` + `AIRFILE_CHECK_ALGO=iso7064_mod37_36 python -m unittest airfile.test_v1_ids -v` + N15 export regression test | Green GitHub Actions run on PR. |
-| **T2 (Next PR)** | Postgres 16 CI + `id_service` | Add `postgres:16` service container in CI; load `22.sql` (48 tables); verify RBAC (`id_reader` denied `priv.place_geo` & `opra.*`), GiST overlap, triggers, `fencing_epoch` split-brain | 100% SQL + HTTP API integration suite green. |
+| **T2 (Next PR)** | Postgres 16 CI + `id_service` | Add `postgres:16` service container in CI; load `22.sql` (53 tables); verify RBAC (`id_reader` denied `priv.place_geo` & `opra.*`), GiST overlap, triggers, `fencing_epoch` split-brain | 100% SQL + HTTP API integration suite green. |
 | **T3 (Staging)** | Live Paperless + Hardware Bench | Canon DR-C225 Code-39 `ASN` V01/V02 scan; `.docx`/`.xlsx`/`.eml`/`.msg` + `.csv` via Tika/Gotenberg; `document_exporter`→`importer`; real DJI SD card speed benchmark | Signed Gate 1 site-evidence report. |
 | **T4 (HA & DR)** | Failover & Backup Restore | Kill `id_service` primary → standby promotes cleanly; offline SQLite block mint → idempotent replay; B2 ≥60–90d object lock + V3 `restic check --read-data-subset=5%` + V4 off-box drill | Pass logged to `ids.restore_verification` (≤35-day timer active). |
 | **T5 (Cutover)** | Production Readiness | `cutover_inventory`, pinned UUID, separate operator/restore secrets, P0 security checklist (`17`) 8/8 passed | Explicit Kevin sign-off → `AIRFILE_MODE=production`. |

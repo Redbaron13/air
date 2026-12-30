@@ -114,7 +114,7 @@ def select_database(environ=None) -> DatabaseSelection:
 def resolve_sync_url(*, neon: bool, target_env: str | None = None, environ=None) -> str | None:
     """URL for the 26-table media-analysis journal sync.
 
-    Never falls back to ``DATABASE_URL_BAM_REGISTRY`` (48-table ID authority DB).
+    Never falls back to ``DATABASE_URL_BAM_REGISTRY`` (53-table ID authority DB).
     Requires explicit ``prod`` or ``dev``; unset ``target_env`` / ``AIR_DB_ENV`` fails closed.
     """
     env = _environ(environ)
