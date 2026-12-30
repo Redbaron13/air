@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from pipeline.air import backends
@@ -16,6 +19,8 @@ PUBLIC_META = {
     "cloud_b_allowed": True,
     "clearance_status": "cleared",
     "gps_stripped": True,
+    "ownership": "own",
+    "cloud_ok": False,
 }
 
 
@@ -123,3 +128,102 @@ class CloudFallbackTests(unittest.TestCase):
                         asset_meta=PUBLIC_META,
                         allow_cloud_public=False,
                     )
+
+    def _fallback_result(self, meta):
+        env = dict(self.env, AIR_CLOUD_FALLBACK="nonsensitive")
+        with patch.dict(os.environ, env, clear=False):
+            with patch.object(backends, "ollama_healthy", return_value=False):
+                with patch.object(backends, "_cf_ai_gateway", return_value={"description": "cloud"}) as cloud:
+                    result = backends.complete_json(
+                        "ollama",
+                        "describe",
+                        asset_meta=meta,
+                        allow_cloud_public=True,
+                    )
+                    return result, cloud
+
+    def test_unknown_client_status_stays_queued(self):
+        result, cloud = self._fallback_result({**PUBLIC_META, "ownership": None, "client_status": "unknown"})
+        self.assertTrue(result.get("queued"))
+        cloud.assert_not_called()
+
+    def test_cleared_own_job_is_allowed(self):
+        result, cloud = self._fallback_result({**PUBLIC_META, "ownership": "own"})
+        self.assertEqual(result["description"], "cloud")
+        cloud.assert_called_once()
+
+    def test_cleared_client_without_approval_stays_queued(self):
+        result, cloud = self._fallback_result({**PUBLIC_META, "ownership": "client", "cloud_ok": False})
+        self.assertTrue(result.get("queued"))
+        cloud.assert_not_called()
+
+    def test_cleared_client_with_approval_is_allowed(self):
+        result, cloud = self._fallback_result({**PUBLIC_META, "ownership": "client", "cloud_ok": True})
+        self.assertEqual(result["description"], "cloud")
+        cloud.assert_called_once()
+
+    def test_non_cleared_statuses_stay_queued(self):
+        for status in ("hold", "needs-cody", "needs-blur", "unchecked", "rejected", "other"):
+            result, cloud = self._fallback_result({**PUBLIC_META, "clearance_status": status, "ownership": "own"})
+            self.assertTrue(result.get("queued"), status)
+            cloud.assert_not_called()
+
+    def test_bare_metadata_is_not_allowlisted(self):
+        result, cloud = self._fallback_result({**PUBLIC_META, "data_type": "metadata"})
+        self.assertTrue(result.get("queued"))
+        cloud.assert_not_called()
+
+    def test_client_data_type_stays_blocked(self):
+        self.assertIn("client", backends.CLOUD_FALLBACK_BLOCKED)
+        result, cloud = self._fallback_result({**PUBLIC_META, "data_type": "client"})
+        self.assertTrue(result.get("queued"))
+        cloud.assert_not_called()
+
+    def test_cf_ai_gateway_request_shape_headers_and_parse(self):
+        env = {
+            "CF_AI_GATEWAY_URL": "https://gateway.example/v1/acct/air-fallback",
+            "CF_AI_GATEWAY_TOKEN": "test-token",
+            "CF_AI_GATEWAY_MODEL": "workers-ai/@cf/meta/llama-3.2-11b-vision-instruct",
+        }
+        captured = {}
+
+        class FakeResponse:
+            status = 200
+
+            def read(self):
+                return json.dumps({
+                    "choices": [{"message": {"content": json.dumps({"description": "roof", "alt_text": "roof"})}}]
+                }).encode("utf-8")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_urlopen(request, timeout=0):
+            captured["url"] = request.full_url
+            captured["headers"] = {key.lower(): value for key, value in request.header_items()}
+            captured["body"] = json.loads(request.data.decode("utf-8"))
+            return FakeResponse()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp) / "still.jpg"
+            image.write_bytes(b"\xff\xd8\xff\xd9")
+            with patch.dict(os.environ, env, clear=False):
+                with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+                    with self.assertLogs("pipeline.air.backends", level="INFO") as captured_logs:
+                        backends.LOG.info("probe")
+                        result = backends._cf_ai_gateway("describe the roof", str(image))
+        self.assertEqual(result["description"], "roof")
+        self.assertEqual(captured["url"], "https://gateway.example/v1/acct/air-fallback/compat/chat/completions")
+        self.assertEqual(captured["headers"]["cf-aig-authorization"], "Bearer test-token")
+        self.assertEqual(captured["headers"]["authorization"], "Bearer test-token")
+        self.assertEqual(captured["body"]["model"], "workers-ai/@cf/meta/llama-3.2-11b-vision-instruct")
+        content = captured["body"]["messages"][0]["content"]
+        self.assertEqual(content[0], {"type": "text", "text": "describe the roof"})
+        self.assertEqual(content[1]["type"], "image_url")
+        self.assertTrue(content[1]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
+        self.assertNotIn("prompt", captured["body"])
+        self.assertNotIn("images", captured["body"])
+        self.assertNotIn("test-token", "\n".join(captured_logs.output))

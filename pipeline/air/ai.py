@@ -186,8 +186,14 @@ def _asset_cloud_meta(journal: Journal, target_id: str, scope: str) -> dict:
         "data_type": row["data_type"] if "data_type" in keys else "media_metadata",
         "sensitivity": row["sensitivity"] if "sensitivity" in keys else ("public" if row["rights_status"] == "cleared" else "unclassified"),
         "cloud_b_allowed": bool(row["cloud_b_allowed"]) if "cloud_b_allowed" in keys else (row["rights_status"] == "cleared" and row["approval_state"] == "APPROVED"),
-        "clearance_status": row["rights_status"] if "rights_status" in keys else None,
+        "clearance_status": (
+            row["clearance_status"] if "clearance_status" in keys and row["clearance_status"]
+            else (row["rights_status"] if "rights_status" in keys else None)
+        ),
         "gps_stripped": bool(row["gps_stripped"]) if "gps_stripped" in keys else False,
+        "ownership": row["ownership"] if "ownership" in keys else None,
+        "cloud_ok": bool(row["cloud_ok"]) if "cloud_ok" in keys else False,
+        "client_status": row["client_status"] if "client_status" in keys else None,
     }
     return meta
 

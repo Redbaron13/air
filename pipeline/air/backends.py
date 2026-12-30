@@ -14,13 +14,8 @@ LOG = logging.getLogger("pipeline.air.backends")
 CLOUD_FALLBACK_MODES = frozenset({"off", "nonsensitive"})
 CLOUD_FALLBACK_ALLOWLIST = frozenset({
     "media_metadata",
-    "media-metadata",
-    "metadata",
-    "caption",
     "captions",
     "public_docs",
-    "public-docs",
-    "public_doc",
 })
 CLOUD_FALLBACK_BLOCKED = frozenset({
     "opra",
@@ -28,7 +23,9 @@ CLOUD_FALLBACK_BLOCKED = frozenset({
     "medical",
     "benefits",
     "privileged",
+    "client",
 })
+DEFAULT_CF_AI_GATEWAY_MODEL = "workers-ai/@cf/meta/llama-3.2-11b-vision-instruct"
 
 
 class BackendError(RuntimeError):
@@ -103,8 +100,29 @@ def _item_type(asset_meta: dict | None) -> str:
     return "unclassified"
 
 
+def _cloud_ok(value) -> bool:
+    return value is True or value == 1 or str(value).strip().lower() in {"1", "true", "y", "yes"}
+
+
+def _cloud_job_allowed(asset_meta: dict | None) -> bool:
+    meta = asset_meta or {}
+    if str(meta.get("clearance_status") or "").strip().lower() != "cleared":
+        return False
+    client_status = str(meta.get("client_status") or "").strip().lower()
+    if client_status in {"unknown"}:
+        return False
+    ownership = str(meta.get("ownership") or "").strip().lower()
+    if ownership == "own":
+        return True
+    if ownership == "client" and _cloud_ok(meta.get("cloud_ok")):
+        return True
+    return False
+
+
 def _cloud_fallback_blocked(asset_meta: dict | None) -> bool:
     meta = asset_meta or {}
+    if not _cloud_job_allowed(meta):
+        return True
     values = [
         str(meta.get("data_type") or ""),
         str(meta.get("record_class") or ""),
@@ -298,16 +316,28 @@ def _cf_ai_gateway(prompt: str, image_path: str | None) -> dict:
     token = os.environ.get("CF_AI_GATEWAY_TOKEN") or ""
     if not endpoint or not token:
         raise BackendError("Cloud fallback requires CF_AI_GATEWAY_URL and CF_AI_GATEWAY_TOKEN from the environment.")
-    payload = {"prompt": prompt}
+    model = (os.environ.get("CF_AI_GATEWAY_MODEL") or DEFAULT_CF_AI_GATEWAY_MODEL).strip()
+    content: list[dict] = [{"type": "text", "text": prompt}]
     if image_path:
         import base64
 
-        payload["images"] = [base64.b64encode(Path(image_path).read_bytes()).decode("ascii")]
-    return _post_json(
-        endpoint,
+        encoded = base64.b64encode(Path(image_path).read_bytes()).decode("ascii")
+        content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{encoded}"}})
+    payload = {
+        "model": model,
+        "messages": [{"role": "user", "content": content}],
+    }
+    raw = _post_json(
+        f"{endpoint}/compat/chat/completions",
         payload,
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
+        headers={
+            "Content-Type": "application/json",
+            "cf-aig-authorization": f"Bearer {token}",
+            "Authorization": f"Bearer {token}",
+        },
     )
+    message = raw.get("choices", [{}])[0].get("message", {}).get("content", "{}")
+    return _load_json(message)
 
 
 def _azure(prompt: str, image_path: str | None) -> dict:

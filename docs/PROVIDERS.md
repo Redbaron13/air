@@ -40,9 +40,12 @@ CLOUDSQL_DATABASE_URL=postgresql://USER:PASSWORD@/DATABASE?host=/cloudsql/PROJEC
 
 | Variable | Values | What it does |
 |---|---|---|
-| `AIR_CLOUD_FALLBACK` | `off` (default) or `nonsensitive` | `off` never sends an item to cloud because local Ollama is down. `nonsensitive` may use the cloud backend only when the local Ollama health check fails **and** the item type is allowlisted (`media_metadata`, `captions`, `public_docs`). OPRA, legal, medical, benefits, and `priv.*` stay queued until local Ollama is back. Any other value refuses to start. |
-| `CF_AI_GATEWAY_URL` | HTTPS URL from the environment | Cloud endpoint. No URL is hardcoded. |
-| `CF_AI_GATEWAY_TOKEN` | token from the environment | Cloud token. Never logged. |
+| `AIR_CLOUD_FALLBACK` | `off` (default) or `nonsensitive` | `off` never sends an item to cloud because local Ollama is down. `nonsensitive` may use the cloud backend only when the local Ollama health check fails **and** the item type is allowlisted (`media_metadata`, `captions`, `public_docs`). OPRA, legal, medical, benefits, `client`, and `priv.*` stay queued until local Ollama is back. Any other value refuses to start. |
+| `CF_AI_GATEWAY_URL` | Gateway base ending in `/air-fallback` | Requests go to `${CF_AI_GATEWAY_URL}/compat/chat/completions`. No URL is hardcoded. |
+| `CF_AI_GATEWAY_TOKEN` | token from the environment | Sent as both `cf-aig-authorization: Bearer …` and `Authorization: Bearer …`. Never logged. |
+| `CF_AI_GATEWAY_MODEL` | `workers-ai/@cf/...` model id | Default `workers-ai/@cf/meta/llama-3.2-11b-vision-instruct`. |
+
+Cloud fallback is fail-closed on job ownership. An item may go to cloud only when `clearance_status` is `cleared` **and** the job is marked `ownership=own`, or `ownership=client` with `cloud_ok` true. Unknown or missing client status, missing job/ownership, `hold`, `needs-cody`, `needs-blur`, `unchecked`, and any other clearance value stay queued. Catalog defaults are missing `ownership` and `cloud_ok=0`.
 
 The existing `--allow-cloud-public` / `--allow-free-cloud` override and the public / cleared / GPS-stripped cloud gate still apply. Fallback logs one line with item id, item type, backend, and reason. It does not log content or secrets.
 

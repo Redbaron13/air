@@ -58,6 +58,8 @@ Allowed values:
 - `qc_status`: pass, review, fail, not-checked
 - `clearance_status`: cleared, needs-cody, needs-blur, hold, rejected, unchecked
 - `client_status`: self-initiated, client-cleared, client-private, unknown
+- `ownership`: own, client. Missing ownership stays blocked for cloud AI.
+- `cloud_ok`: 0 or 1, default 0. A client job may go to cloud only when Kevin sets `cloud_ok` to 1.
 - `kevin_approved`: y, n. `review_status`: reviewed, needs-recheck, superseded
 
 A correction `--patch` may set any content field plus `review_note` (appended to `review_notes`). Older names are accepted: `source_path`, `project`, `view_type`, `privacy_status`, `privacy_notes`, `location`, `shoot`, `added_by_bot`, `added_at`.

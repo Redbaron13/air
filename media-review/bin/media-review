@@ -98,6 +98,8 @@ def build_parser() -> argparse.ArgumentParser:
     n.add_argument("--qc-status")
     n.add_argument("--clearance-status", "--privacy-status", dest="clearance_status")
     n.add_argument("--client-status")
+    n.add_argument("--ownership")
+    n.add_argument("--cloud-ok")
     n.add_argument("--privacy-flags", "--privacy-notes", dest="privacy_flags")
     n.add_argument("--kevin-approved")
     n.add_argument("--review-note")
