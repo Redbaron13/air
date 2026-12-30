@@ -112,6 +112,27 @@ These two Dec 28, 2026 rows are examples. They are not in `config/opra_closure_d
 
 For a state-agency request whose 7-business-day window includes Dec 28, 2026, the placeholder emergency does not skip days and does not set `deadline_suspended`. The sourced state closure has `remote_work` true, so the calculator does not auto-skip Dec 28 and returns both due dates.
 
+## Extension log v2
+
+This section is a records log, not legal advice. Challenge-deadline math (45 calendar days) and OPRA business-day math are pending Thomas's review.
+
+`airfile/opra_extensions.py` keeps one append-only log per ORQ. Schema: `config/opra_extension_log.schema.json`. Row 0 is the computed original statutory deadline and is never edited. Each later row is appended. Corrections are a new row with `corrects_seq` pointing at the row they replace. The replaced row stays visible and is excluded from the effective-deadline calculation. `original_deadline`, `current_deadline`, and the full history are derived at read time. A missed-deadline check uses `current_deadline`.
+
+The ordinary response window is 7 business days, or 14 business days when `commercial_purpose` is true. See N.J.S.A. 47:1A-5(i)(1) as amended by P.L. 2024, c.16.
+
+Each extension entry records: `request_id`, `extension_seq`, `extension_type` (`storage_archive` | `circumstances` | `emergency_suspension`), `request_received_date`, `commercial_purpose`, `original_deadline`, `deadline_before_this_extension`, `notice_received_date`, `notice_method`, `notice_file_ref`, `notice_timely`, `notice_in_writing`, `new_deadline_stated`, `date_certain_given`, `business_days_added`, `within_21bd_cap`, `stated_reason`, `reason_category`, `items_requested_count`, `requester_response`, `requester_response_date`, `agency_met_new_deadline`, `deemed_denial_date`, `challenge_deadline`, `notes`, `added_by`, `added_on`, and `corrects_seq`.
+
+Rules:
+
+- Consent is not required. Log `requester_response` as `none`, `consented`, or `objected`. Rivera v. City of Plainfield PD (GRC 2009-317) treated a written, timely extension with a date certain as properly requested even without requester agreement.
+- No source, no extension. `notice_file_ref` must be a relative path under `R_OPRA/records/<ORQ>/`. A missing or placeholder ref is stored, flagged `pending_source`, and does not move the deadline.
+- `emergency_suspension` is its own event type. It never counts as an agency extension and does not increment the extension count used for the third-extension flag. A sourced emergency-suspension row sets `deadline_suspended` for review, consistent with the emergency rules above and N.J.S.A. 47:1A-5(i)(2).
+- Flags for review: not in writing; notice after the deadline in effect; no specific date; storage track over 21 business days from notice; `reason_category` `routine_only`; agency extension count `>= 3`. There is no hard cap on repeat extensions. Ciccarone v. N.J. Dep't of Treasury (GRC 2013-280) treated repeated rollover extensions as capable of becoming unreasonable.
+- Deemed denial occurs on late notice, a vague or missing date certain, or a missed new date. `deemed_denial_date` is computed. A later notice does not cure a deemed denial that already occurred. Later rows are still recorded. Status stays denied, with a flag.
+- `challenge_deadline` is 45 calendar days from denial or deemed denial under N.J.S.A. 47:1A-6. This 45-day calculation is pending Thomas's review.
+- Business-day math uses `config/nj_holidays.json` and `config/opra_closure_days.json`. That math is pending Thomas's review.
+- `agency_met_new_deadline` is set later by appending an outcome row. Prior rows are not edited.
+
 ## Kevin's Dec 21, 9:06 AM ET decision [K]
 
 - Keep `svc-rose` on `R_OPRA` **with audit**. Rose leads all records and needs access to all records, files, repositories, registries and databases. Myra gets similar access for media files and registries.
