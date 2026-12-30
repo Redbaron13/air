@@ -1,5 +1,5 @@
 {
-  "version": "1.0-draft.5",
+  "version": "1.0-draft.6",
   "status": "DRAFT. Reviewed by Lenny (legal) Dec 30, 2026; pending Kevin sign-off. Not approved. Not in force. Nothing here authorizes disposal.",
   "retention_owner": "roK",
   "permanent_destruction_approvers": [
@@ -23,7 +23,7 @@
     "Tax triggers: use the later of the filing date and the return due date.",
     "Never auto-delete. Eligibility only allows a disposal review.",
     "1.0-draft.3 keeps the Myra and Rex edits from 1.0-draft.2.",
-    "Buffer for litigation and insurance claims is 1 year, encoded as hold_years. The trigger date already includes the end of all appeals.",
+    "Litigation and insurance claims: 7 years total after the trigger, encoded as hold_years. This replaces the earlier 1-year buffer; do not add a buffer. The trigger date already includes the end of all appeals.",
     "Subset rules: records listed under permanent_for are permanent. A COI tied to an incident, claim or suit also follows bam_insurance_claims.",
     "The litigation class key is litigation_beacham_v_baron. The spelling \"Beecham\" survives only in existing folder names."
   ],
@@ -314,10 +314,13 @@
       "trigger_event": "claim_closed_including_any_suit_and_all_appeals",
       "disposition": "transfer_to_A_Archives",
       "approval_tier": "permanent",
-      "hold_years": 1,
-      "buffer_years": 1,
+      "hold_years": 7,
       "note": "Any claim tied to Beacham v. Baron or the estate stays on hold.",
-      "review": "Lenny recommended Dec 30; pending Kevin sign-off"
+      "decision": {
+        "source": "Kevin's direct message to Rose, Dec 30, 2026, 5:06 AM ET",
+        "quote": "appeals end +7 years unless otherwise specified. Yearly backups keep 10 years",
+        "note": "7 years total after the trigger (all appeals ended). Replaces the earlier 1-year buffer; no additional buffer is added."
+      }
     },
     "bam_equipment_receipts": {
       "legal_hold": false,
@@ -387,10 +390,13 @@
       "trigger_event": "matter_finally_resolved_all_appeals_ended",
       "disposition": "permanent",
       "approval_tier": "permanent",
-      "hold_years": 1,
-      "buffer_years": 1,
+      "hold_years": 7,
       "note": "Hold stays until Kevin releases it in writing after defense counsel confirms the matter is fully ended, including appeals. The spelling \"Beecham\" survives only in existing folder names.",
-      "review": "Lenny recommended Dec 30; pending Kevin sign-off"
+      "decision": {
+        "source": "Kevin's direct message to Rose, Dec 30, 2026, 5:06 AM ET",
+        "quote": "appeals end +7 years unless otherwise specified. Yearly backups keep 10 years",
+        "note": "7 years total after the trigger (all appeals ended). Replaces the earlier 1-year buffer; no additional buffer is added."
+      }
     },
     "litigation_other_matters": {
       "legal_hold": false,
@@ -404,10 +410,13 @@
       "trigger_event": "matter_finally_resolved_all_appeals_ended",
       "disposition": "transfer_to_A_Archives",
       "approval_tier": "permanent",
-      "hold_years": 1,
-      "buffer_years": 1,
+      "hold_years": 7,
       "note": "Per Lenny: hold on a written threat of a claim too.",
-      "review": "Lenny recommended Dec 30; pending Kevin sign-off"
+      "decision": {
+        "source": "Kevin's direct message to Rose, Dec 30, 2026, 5:06 AM ET",
+        "quote": "appeals end +7 years unless otherwise specified. Yearly backups keep 10 years",
+        "note": "7 years total after the trigger (all appeals ended). Replaces the earlier 1-year buffer; no additional buffer is added."
+      }
     },
     "estate_records": {
       "legal_hold": true,
@@ -577,12 +586,17 @@
       "hold": "rotation_not_set_rex_to_confirm",
       "disposition": "destroy",
       "approval_tier": "scratch",
-      "note": "Never remove a backup that is the only verified backup of a record. Generations holding any legal_hold class are never pruned. Yearly retention 7 years vs forever pending Kevin.",
+      "note": "Never remove a backup that is the only verified backup of a record. Generations holding any legal_hold class are never pruned. Yearly copies kept 10 years, decided by Kevin. Daily, weekly and monthly rotation remain Rex's proposal.",
       "rotation_proposed": {
         "daily": 7,
         "weekly": 4,
         "monthly": 12,
-        "yearly_years": 7
+        "yearly_years": 10
+      },
+      "decision": {
+        "source": "Kevin's direct message to Rose, Dec 30, 2026, 5:06 AM ET",
+        "quote": "appeals end +7 years unless otherwise specified. Yearly backups keep 10 years",
+        "applies_to": "rotation_proposed.yearly_years"
       }
     },
     "backup_b2_object_lock": {
@@ -612,6 +626,13 @@
   "buffer_years": 1,
   "buffer": {
     "years": 1,
-    "decision": "Kevin decided Dec 30, 2026, 12:35 AM ET (relayed by Lenny Legal). 1-year buffer adopted for every plus-buffer row."
+    "decision": "Kevin decided Dec 30, 2026, 12:35 AM ET (relayed by Lenny Legal). 1-year buffer adopted for every plus-buffer row.",
+    "scope": "Applies to any other plus-buffer row. No longer applies to bam_insurance_claims, litigation_beacham_v_baron or litigation_other_matters (Kevin, Dec 30, 2026, 5:06 AM ET)."
+  },
+  "after_appeals_default": {
+    "years": 7,
+    "rule": "Where a clock runs from the end of appeals, the default is 7 years after appeals end unless a row or matter specifies otherwise. OPRA stays permanent, as otherwise specified.",
+    "source": "Kevin's direct message to Rose, Dec 30, 2026, 5:06 AM ET",
+    "quote": "appeals end +7 years unless otherwise specified. Yearly backups keep 10 years"
   }
 }

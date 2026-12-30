@@ -34,11 +34,36 @@
       "type": "object",
       "properties": {
         "years": { "type": ["integer", "null"] },
-        "decision": { "type": "string" }
+        "decision": { "$ref": "#/$defs/decision" },
+        "scope": { "type": "string" }
+      }
+    },
+    "after_appeals_default": {
+      "type": "object",
+      "required": ["years"],
+      "properties": {
+        "years": { "type": "integer" },
+        "rule": { "type": "string" },
+        "source": { "type": "string" },
+        "quote": { "type": "string" }
       }
     }
   },
   "$defs": {
+    "decision": {
+      "oneOf": [
+        { "type": "string" },
+        {
+          "type": "object",
+          "properties": {
+            "source": { "type": "string" },
+            "quote": { "type": "string" },
+            "note": { "type": "string" },
+            "applies_to": { "type": "string" }
+          }
+        }
+      ]
+    },
     "recordClass": {
       "type": "object",
       "required": ["legal_hold", "disposable", "approval_tier"],
@@ -61,6 +86,7 @@
         "approval_tier": { "type": "string", "enum": ["permanent", "scratch"] },
         "permanent_for": { "type": "string" },
         "minimum_also": { "type": "string" },
+        "decision": { "$ref": "#/$defs/decision" },
         "conditional": {
           "type": "object",
           "properties": {

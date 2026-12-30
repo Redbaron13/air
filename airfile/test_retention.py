@@ -1,11 +1,11 @@
-"""Retention register enforcement. Draft register 1.0-draft.5 refuses every deletion."""
+"""Retention register enforcement. Draft register 1.0-draft.6 refuses every deletion."""
 import contextlib
 import hashlib
 import json
 import os
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -106,8 +106,7 @@ class RetentionRegister(unittest.TestCase):
                 "disposable": True,
                 "share": "B_BAM/",
                 "trigger_event": "claim_closed_including_any_suit_and_all_appeals",
-                "hold_years": 1,
-                "buffer_years": 1,
+                "hold_years": 7,
                 "disposition": "transfer_to_A_Archives",
                 "approval_tier": "permanent",
             },
@@ -129,8 +128,7 @@ class RetentionRegister(unittest.TestCase):
                 "disposable": True,
                 "share": "K_Personal/",
                 "trigger_event": "matter_finally_resolved_all_appeals_ended",
-                "hold_years": 1,
-                "buffer_years": 1,
+                "hold_years": 7,
                 "disposition": "transfer_to_A_Archives",
                 "approval_tier": "permanent",
             },
@@ -139,8 +137,7 @@ class RetentionRegister(unittest.TestCase):
                 "disposable": True,
                 "share": "K_Personal/",
                 "trigger_event": "matter_finally_resolved_all_appeals_ended",
-                "hold_years": 1,
-                "buffer_years": 1,
+                "hold_years": 7,
                 "disposition": "permanent",
                 "approval_tier": "permanent",
             },
@@ -193,12 +190,23 @@ class RetentionRegister(unittest.TestCase):
         self.assertEqual(digest, pin["sha256"])
         self.assertEqual(digest, deletion.PINNED_REGISTER_SHA256)
         register = json.loads(raw)
-        self.assertEqual(register["version"], "1.0-draft.5")
+        self.assertEqual(register["version"], "1.0-draft.6")
         self.assertTrue(register["classes"])
         for name, entry in register["classes"].items():
             self.assertIs(entry["disposable"], False, name)
+        for name in ("bam_insurance_claims", "litigation_beacham_v_baron", "litigation_other_matters"):
+            self.assertEqual(register["classes"][name]["hold_years"], 7, name)
+            self.assertNotIn("buffer_years", register["classes"][name], name)
+            self.assertIsInstance(register["classes"][name]["decision"], dict, name)
+        self.assertEqual(register["classes"]["opra_requests"]["hold"], "kevin_choice")
+        self.assertEqual(register["classes"]["backup_copybackups"]["hold"], "rotation_not_set_rex_to_confirm")
+        self.assertEqual(register["classes"]["backup_copybackups"]["rotation_proposed"]["yearly_years"], 10)
+        self.assertEqual(register["after_appeals_default"]["years"], 7)
+        self.assertIn("scope", register["buffer"])
         schema = json.loads((REPO / "config" / "retention-register.schema.json").read_text())
         self.assertEqual(schema["title"], "AIR retention register")
+        self.assertIn("after_appeals_default", schema["properties"])
+        self.assertIn("scope", schema["properties"]["buffer"]["properties"])
         deletion._validate_register(register)
 
     def test_shipped_register_refuses_every_class(self):
@@ -375,19 +383,42 @@ class RetentionRegister(unittest.TestCase):
                 "approvals": self._approvals(),
             })
 
-    def test_litigation_buffer_refuses_until_more_than_one_year_after_appeals(self):
-        self._install_fixture()
+    def _years_ago(self, today, years):
+        try:
+            return today.replace(year=today.year - years)
+        except ValueError:
+            return today.replace(year=today.year - years, month=2, day=28)
+
+    def test_litigation_seven_year_boundary_uses_shipped_class_values(self):
+        shipped = json.loads(MASTER.read_text())
+        for name in ("bam_insurance_claims", "litigation_beacham_v_baron", "litigation_other_matters"):
+            self.assertEqual(shipped["classes"][name]["hold_years"], 7, name)
+            self.assertNotIn("buffer_years", shipped["classes"][name], name)
+        fixture = self._fixture_register()
+        for name in ("bam_insurance_claims", "litigation_beacham_v_baron", "litigation_other_matters"):
+            fixture["classes"][name]["hold_years"] = shipped["classes"][name]["hold_years"]
+            fixture["classes"][name].pop("buffer_years", None)
+        self._install_fixture(fixture)
+        register = deletion._retention_register()
         today = date.fromisoformat(deletion._today())
-        trigger = today.isoformat()
-        item = self._member("K_Personal/other-matter.txt", "other", "litigation_other_matters", trigger_date=trigger)
-        with self.assertRaisesRegex(ValueError, "retention"):
-            controls.act(self.root, {
-                "action": "retire",
-                "files": [item],
-                "evidence": self._evidence(item),
-                "kind": "permanent",
-                "approvals": self._approvals(),
-            })
+        seventh = self._years_ago(today, 7)
+        cases = (
+            ("one-year-plus-day", (self._years_ago(today, 1) - timedelta(days=1)).isoformat(), True),
+            ("seventh-anniversary", seventh.isoformat(), True),
+            ("day-after-seventh", (seventh - timedelta(days=1)).isoformat(), False),
+        )
+        for label, trigger, refused in cases:
+            item = self._member(f"K_Personal/{label}.txt", label, "litigation_other_matters", trigger_date=trigger)
+            if refused:
+                with self.assertRaisesRegex(ValueError, "retention"):
+                    deletion._check_retention([item], register)
+            else:
+                tiers = deletion._check_retention([item], register)
+                self.assertEqual(tiers, ["permanent"])
+                retain_until = deletion._item_retain_until(item, register["classes"]["litigation_other_matters"], register["classes"])
+                eight = deletion._add_years(date.fromisoformat(trigger), 8)
+                self.assertLess(retain_until, eight)
+                self.assertEqual(retain_until, deletion._add_years(date.fromisoformat(trigger), 7))
 
     def test_coi_tied_to_claim_uses_later_of_two_dates(self):
         self._install_fixture()

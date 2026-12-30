@@ -32,7 +32,7 @@ RETENTION_OWNER = "roK"
 APPROVERS = ("Lenny", "Fin", "Vera", "Bob", "Rex IT", "Myra", "Hector", "Rose")
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REGISTER_PATH = REPO_ROOT / "config" / "retention-register.json"
-PINNED_REGISTER_SHA256 = "f0cf368e27c111c9a778e546a58b6005abf3fe6317ec17892b677ef9a92b64dc"
+PINNED_REGISTER_SHA256 = "a3a3b1e2a18838cb02ef3dc6110728435852bd06ed534e72867583b0ecc31ee9"
 OPTIONAL_NAS_REGISTER = "A_Archives/_admin/retention/retention-register.json"
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 SKIP_SHARES = {"various", "offline_drives"}
@@ -210,6 +210,18 @@ def _validate_register(register):
             raise ValueError("Retention register failed schema validation; disposal is refused.")
     if not isinstance(register.get("permanent_destruction_approvers"), list):
         raise ValueError("Retention register failed schema validation; disposal is refused.")
+    buffer = register.get("buffer")
+    if buffer is not None:
+        if not isinstance(buffer, dict):
+            raise ValueError("Retention register failed schema validation; disposal is refused.")
+        if "decision" in buffer and not isinstance(buffer.get("decision"), (str, dict)):
+            raise ValueError("Retention register failed schema validation; disposal is refused.")
+        if "scope" in buffer and not isinstance(buffer.get("scope"), str):
+            raise ValueError("Retention register failed schema validation; disposal is refused.")
+    after_appeals = register.get("after_appeals_default")
+    if after_appeals is not None:
+        if not isinstance(after_appeals, dict) or not isinstance(after_appeals.get("years"), int):
+            raise ValueError("Retention register failed schema validation; disposal is refused.")
     for name, entry in register["classes"].items():
         if not isinstance(entry, dict):
             raise ValueError(f"Record class {name!r} is invalid in the retention register.")
@@ -217,6 +229,8 @@ def _validate_register(register):
             raise ValueError(f"Record class {name!r} is missing required retention fields.")
         if entry.get("approval_tier") not in {"permanent", "scratch"}:
             raise ValueError(f"Record class {name!r} has an unknown approval_tier.")
+        if "decision" in entry and not isinstance(entry.get("decision"), (str, dict)):
+            raise ValueError(f"Record class {name!r} has an invalid decision field.")
     return register
 
 
@@ -287,11 +301,9 @@ def _hold_end(trigger, entry):
         end = trigger + timedelta(days=entry["hold_days"])
     else:
         raise ValueError("Record class has no computable hold period.")
-    # Litigation and insurance claims encode the adopted 1-year buffer as hold_years.
-    # Add buffer_years only when it is not already the class hold.
-    buffer_years = entry.get("buffer_years")
-    if isinstance(buffer_years, int) and buffer_years > 0 and entry.get("hold_years") != buffer_years:
-        end = _add_years(end, buffer_years)
+    # hold_years / hold_days is the full period. bam_insurance_claims and the
+    # litigation classes use 7 years total after the trigger. Do not add the
+    # global 1-year buffer on top of those rows.
     return end
 
 
