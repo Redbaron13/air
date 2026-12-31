@@ -66,6 +66,11 @@ def adopt(c,kind,code):
 def allocate(c,kind,token):
     if kind=='media':raise ValueError('Use the media-batch protocol for TMP allocation.')
     if kind not in KINDS or not re.fullmatch('[0-9a-f]{64}',token): raise ValueError('Invalid allocation request.')
+    try:
+        from airfile.restore_gate import require_successful_restore_test
+    except ImportError:
+        from restore_gate import require_successful_restore_test
+    require_successful_restore_test()
     row=c.execute('SELECT kind,code FROM issued WHERE token=?',(token,)).fetchone()
     if row:
         if row[0]!=kind: raise ValueError('Operation reused for another kind.')

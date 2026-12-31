@@ -28,11 +28,11 @@ jobs:
           export CHROMIUM_PATH="$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')"
           python airfile/stress_system.py --count 128 --mib 8 --document airfile/samples/Contract.pdf --image "$(python -c 'import matplotlib; print(matplotlib.get_data_path()+"/sample_data/grace_hopper.jpg")')"
 
-  pg16-schema-check:
+  pg17-schema-check:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: postgres:17
         env:
           POSTGRES_DB: bam_registry_ci
           POSTGRES_USER: postgres
@@ -46,7 +46,7 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
-      - name: Verify 53-table DDL, AIRID, NASID, GRADED status, 5-digit TT-ID bounds, GiST & audit triggers
+      - name: Verify 53-table DDL on PostgreSQL 17, AIRID, NASID, GRADED status, 5-digit TT-ID bounds, GiST & audit triggers
         env:
           PGHOST: 127.0.0.1
           PGPORT: "5432"

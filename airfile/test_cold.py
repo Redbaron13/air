@@ -37,3 +37,9 @@ class ColdTest(unittest.TestCase):
             self.assertEqual((output(root,j)/"files/file.txt").read_bytes(),(src/"file.txt").read_bytes())
             os.environ["AIRFILE_RESTIC_ID"]="0"*64
             with self.assertRaisesRegex(ValueError,"Wrong restic"):controls.act(root,dict(action="protect",archive=arc,tier="B"))
+
+try:
+    from restore_gate import install_unit_test_restore_record
+except ImportError:
+    from airfile.restore_gate import install_unit_test_restore_record
+install_unit_test_restore_record()

@@ -46,9 +46,9 @@ flowchart TB
     subgraph CORE["2. Unified Custody & Identity Plane (One System)"]
         ST["Atomic Sealed Staging (KEY.partial -> KEY.ready)"]
         HASH["SHA-256 Fixity & Exact-Dup Gate (D1 / S2 / O1)"]
-        IDS["id_service (bamid logic, ISO 7064 Mod 37,36)<br/>HP VM 102 Primary -> Hetzner Standby #1 -> bamnas #2"]
-        PG_ID[("Neon Postgres: bam-registry<br/>53 tables / 6 schemas<br/>ids · priv · opra · biz · expired · sync")]
-        PG_AN[("Neon Postgres: bam_pipeline<br/>26 tables (media analysis & R2 receipts)")]
+        IDS["id_service (bamid logic, ISO 7064 Mod 37,36)<br/>bam-core-02 Primary -> HPE backup"]
+        PG_ID[("Postgres 17 bam-core-02: bam-registry<br/>53 tables / 6 schemas<br/>ids · priv · opra · biz · expired · sync")]
+        PG_AN[("Postgres 17 bam-core-02: bam_pipeline<br/>26 tables (media analysis & R2 receipts)")]
         AUD["Immutable SHA-256 Audit Hash Chain<br/>(ids.audit_log + events)"]
     end
 
@@ -81,16 +81,16 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    MAC["Mac / PC Workstations<br/>(SQLite cache + outbox + LR Classic)"] -->|"Tailscale HTTPS"| HZ["Hetzner Server<br/>Public Website + id_service STANDBY #1"]
-    MAC -->|"SMB RO (G_OriginalMedia) / Staging Drop"| NAS["bamnas (UGREEN UGOS, 2x16 TB RAID 1)<br/>Durable Storage + id_service STANDBY #2"]
-    MAC -->|"Tailscale / LAN"| HP["HPE OAISYS1 (Proxmox VE — pending cutover)<br/>VM 101 Paperless · VM 102 bam-pipeline/id_service PRIMARY<br/>VM 103 Ollama (Air-gapped AI) · VM 104 WebODM"]
-    HZ & HP & NAS -->|"TLS + Role RBAC"| NEON[("Neon PostgreSQL<br/>bam-registry (53) & bam_pipeline (26)")]
+    MAC["Mac / PC Workstations<br/>(SQLite cache + outbox + LR Classic)"] -->|"Tailscale HTTPS"| HZ["Hetzner bam-core-02<br/>AIR + id_service + Postgres 17 PRIMARY"]
+    MAC -->|"SMB RO (G_OriginalMedia) / Staging Drop"| NAS["bamnas (UGREEN UGOS, 2x16 TB RAID 1)<br/>Durable Storage"]
+    MAC -->|"Tailscale / LAN"| HP["HPE OAISYS1 (Proxmox VE — pending cutover)<br/>VM 101 Paperless · VM 102 bam-pipeline / id_service BACKUP<br/>VM 103 Ollama (Air-gapped AI) · VM 104 WebODM"]
+    HZ & HP & NAS -->|"TLS + Role RBAC"| PG[("PostgreSQL 17 on bam-core-02<br/>bam-registry (53) & bam_pipeline (26)<br/>HPE backup")]
     NAS -->|"Encrypted restic (>=60-90d lock)"| B2["Backblaze B2 (Disaster B)"]
     NAS -->|"Weekly Priorities 1-4"| COLD["5 TB Interim Cold Drive B3"]
     HZ -->|"SigV4 Public Derivatives Only"| R2["Cloudflare R2 + CDN"]
 ```
 
-> **Reconciling the legacy "NAS-only `bamid`" rule:** Workstations **still never open SQLite over SMB** and never mint un-leased IDs directly. What moved is the *single-writer boundary*: from one SQLite file on `bamnas` to one active `id_service` writer holding `sync.writer_lease` (`fencing_epoch`) against Neon Postgres over TLS.
+> **Reconciling the legacy "NAS-only `bamid`" rule:** Workstations **still never open SQLite over SMB** and never mint un-leased IDs directly. What moved is the *single-writer boundary*: from one SQLite file on `bamnas` to one active `id_service` writer holding `sync.writer_lease` (`fencing_epoch`) against self-hosted PostgreSQL 17 on bam-core-02 over TLS. The HPE server is the backup. Neon is no longer the system of record.
 
 ---
 
@@ -103,7 +103,7 @@ sequenceDiagram
     participant Stg as Staging (.partial -> .ready)
     participant Svc as svc-records / svc-ingest
     participant ID as id_service (bamid)
-    participant DB as Neon Postgres (ids/opra)
+    participant DB as Postgres 17 on bam-core-02 (ids/opra)
     participant PL as Paperless / R2 / Storage
 
     Op->>Stg: Copy bytes (source untouched) + seal manifest.json
@@ -139,7 +139,7 @@ Every identifier and integrity control in AIR solves a **specific real-world fai
 | **CSPRNG + Crockford Base32** | `WEBID` (`8` chars), `CKO` (`8`), `TT-ID` random tail (`6`), `CLIENT5` (`5`), `DELIV4` (`4`) | Unpredictable IDs; excludes lookalikes **`I`, `L`, `O`, `U`** (no `1/I/L`, `0/O` confusion) | Prevents enumerating client deliveries or guessing private IDs, while staying readable over phone/email. |
 | **RFC 9562 UUIDv7** | `IntakeTag`, `run_id`, `request_id`, internal PKs | 48-bit millisecond timestamp + 74 random bits; **globally unique offline** + B-tree-friendly sort | Any laptop/scanner can stamp arrivals offline with zero server coordination and near-zero index fragmentation. |
 | **SHA-256 Hash Chain** | `ids.audit_log` (`prev_hash` → `row_hash`) + advisory lock | Tamper-evident append-only ledger; altering any historical row breaks every subsequent hash | Gives forensic proof for legal/OPRA/retention audits without requiring blockchain infrastructure. |
-| **Monotonic `fencing_epoch`** | `sync.writer_lease` | Strictly increasing integer per leader failover; stale leaders refused atomically | Prevents **split-brain** double-minting if Hetzner and HP VM 102 briefly lose network contact. |
+| **Monotonic `fencing_epoch`** | `sync.writer_lease` | Strictly increasing integer per leader failover; stale leaders refused atomically | Prevents **split-brain** double-minting if bam-core-02 and the HPE backup briefly lose network contact. |
 
 ### 3.2 How ISO 7064 Mod 37,36 Check Digits Work (Worked Example: `DOC-0000001-A`)
 
@@ -180,15 +180,15 @@ xychart-beta
 
 ```mermaid
 sequenceDiagram
-    participant HP as HP Proxmox VM 102 (Old Primary)
-    participant DB as Neon sync.writer_lease
-    participant H as Hetzner (Standby #1)
+    participant P as bam-core-02 (Primary)
+    participant DB as bam-core-02 sync.writer_lease
+    participant H as HPE (Backup)
 
-    HP->>DB: Acquire lease -> epoch=1, TTL=30s
-    Note over HP: Network blip freezes HP past t=30s
+    P->>DB: Acquire lease -> epoch=1, TTL=30s
+    Note over P: Network blip freezes primary past t=30s
     H->>DB: Lease expired -> Acquire -> epoch=2
     H->>DB: Mint with epoch=2 -> ALLOWED
-    HP->>DB: Delayed write with stale epoch=1 -> REJECTED!
+    P->>DB: Delayed write with stale epoch=1 -> REJECTED!
 ```
 
 ---
@@ -263,7 +263,7 @@ erDiagram
 ## 6. Locked Decisions (`2026-12-28`) & Remaining Drafts
 
 1. **Decision 1A — Fixed 5-digit `TT{L}{NNNNN}` *(IMPLEMENTED)*** — `20` chars, **`2,599,999`** cap, zero rollover (replaces `TT{L}{NNNN}` in `airfile/v1_ids.py` + `22.sql`).
-2. **Decision 2B — LAN-first `id_service` *(LOCKED)*** — **HP Proxmox VM 102 PRIMARY** → Hetzner Standby #1 → `bamnas` Standby #2 (`sync.writer_lease` `fencing_epoch`).
+2. **2026-12-30 database and ID-service home *(LOCKED; supersedes Decision 2B)*** — Self-hosted Postgres on Hetzner **bam-core-02** is the PRIMARY home for the AIR database, the ID service, and AIR itself. The **HPE server is the backup**. Neon is no longer the system of record.
 3. **Decision 3A — `'GRADED'` status *(IMPLEMENTED)*** — added to `22.sql` `ids.document_version.status` (19 tokens; finalizable).
 4. **Decision 4A — `NASID` & `CATID` `v1.0` *(IMPLEMENTED in PR #21)*** — `N-{T}-{UUID6}-{SEQ6}-{C}` strictly for `bamnas`-stored files (`airfile/nasid.py`, `tools/catid_admin.py`, 4 `biz.*` tables in `22.sql`).
 5. **AIRID (`AIR-`) *(IMPLEMENTED in PR #21)*** — `AIR-{UUID8}-{C}-{LL}{NNNN}` (21 chars, split ISO 7064 Mod 37,36, 10,000-file natural A→Z segments, `6,759,999` cap) for the **entire Baron RMS** (`airfile/airid.py`, `ids.air_record` in `22.sql` → **53 tables total**). All other domain IDs remain **100% active**.
@@ -283,11 +283,11 @@ Full analysis with *Why Recommended*, *Alternate Options*, and *Impact* lives in
 | :-: | :--- | :--- | :--- |
 | 1 | P0 Security | bamnas hardening (2FA, vaulting, `rokbot` split, `UGREENlink`) stays deferred until the project is complete (`17`, `23`) | Deferred until project completion |
 | 2 | P0 Infra | Wait for active HPE `OAISYS1` iLO update → Live USB triage → Proxmox VE | Blocked on iLO Update |
-| 3 | P0 Data | Verify Neon PG version + keep 53-table `bam-registry` separate from 26-table `bam_pipeline` | **`database.py` Fixed in PR**; live check pending |
+| 3 | P0 Data | Verify PostgreSQL 17 on bam-core-02 + keep 53-table `bam-registry` separate from 26-table `bam_pipeline` | **`database.py` Fixed in PR**; live check pending |
 | 4 | P0 Code | Retire PR #17 `PP-DOC-...` (`repository.py`), `mint-ppid` (`catalog.py`), `build_pp_id` (`prep.py`) | **Implemented in PR #20** (`mint-ppid` exit 4) |
 | 5 | P0 Code | Remove `st_mtime` fallback (`prep.py`, `place_ids.py`, `places.py`, `RULES.md`) | **Implemented in PR #20** |
 | 6 | P0 Safety | Live Paperless pre-flight (SHA-256 vs MD5, Tika/Gotenberg, V02 ASN, `cutover_inventory`) | Live Host Check |
-| 7 | P0 HA | Build `id_service` + `sync.writer_lease` (**VM 102 primary** → Hetzner #1 → `bamnas` #2) | Approval Gate + Stage 2 |
+| 7 | P0 HA | Build `id_service` + `sync.writer_lease` (**bam-core-02 primary** → HPE backup) | Approval Gate + Stage 2 |
 | 8–14 | P1–P2 Spec | 5-dig `TT-ID`, `GRADED`, NJ holidays, `ET` year prefix, `NASID & CATID v1.0`, `AIRFILE_CHECK_ALGO` default flip | **Implemented (PR #20 & #21)** |
 | 15–18 | P2–P3 Ops | Hybrid cloud AI gate, GET-only `readonly_dashboard.py` (`server.ts` reversible retire), dirty checkout archive, encrypted-zip sniffer | **6A/7A in PR #20**; batch AI/sniffer next |
 
@@ -339,17 +339,17 @@ Full enforceable SOPs, unintended consequences, and third-party matrix: [`Polici
 
 1. **Wait until hardware maintenance / firmware prerequisites on `OAISYS1` finish** cleanly before running live diagnostics *(Kevin — Hardware)*.
 2. **Keep bamnas hardening (`17`) as a deferred to-do until the project is complete**: 2FA, secret vaulting, split `rokbot`, harden `UGREENlink` *(Kevin, Dec 29, 2026; consistent with Dec 21 Decision 16)*.
-3. **Verify Neon PostgreSQL server version (`SELECT version();`)** and confirm separate `bam-registry` (53 tables) vs `bam_pipeline` (26 tables) DBs *(Kevin / Ops — P0)*.
+3. **Verify PostgreSQL 17 on bam-core-02 (`SELECT version();`)** and confirm separate `bam-registry` (53 tables) vs `bam_pipeline` (26 tables) DBs *(Kevin / Ops — P0)*.
 4. **Review `NASID-Proposed-Draft-v0.1.md`** (§6 open choices) before implementing `NASID` code/counters *(Kevin)*.
 5. **Run read-only Live USB forensic triage on `OAISYS1`** (`hp-disk-triage-*.txt`, `MSDM`, RAID vs HBA IT-mode, SMART, byte sampling) *(Kevin + Ops)*.
 6. **Preserve anything recoverable from `OAISYS1`** to `bamnas` with SHA-256 manifest before any disk test/wipe *(Ops)*.
 7. **Complete `OAISYS1` diagnostic stress suite & install Proxmox VE** (VMs 101 Paperless, 102 `bam-pipeline`/`id_service`, 103 Ollama, 104 WebODM) *(Ops — Approval Gate)*.
-8. **Deploy `22.sql` (53 tables) to an isolated Neon `training`/`test` branch** and run RBAC/trigger/GiST constraint tests *(Dev — Stage 1)*.
+8. **Deploy `22.sql` (53 tables) to an isolated PostgreSQL 17 `training`/`test` database** and run RBAC/trigger/GiST constraint tests *(Dev — Stage 1)*.
 9. **Check live `bamnas` Paperless-ngx version + SHA-256 migration + encrypted-mount reboot persistence** `[U]` *(Ops)*.
 10. **Open next code PR** replacing `pipeline/air/prep.py:212` `build_pp_id` + `st_mtime` and `media-review/lib/catalog.py:mint_pp_ids`, updating test fixtures *(Dev)*.
 11. **Flip `AIRFILE_CHECK_ALGO` default to `iso7064_mod37_36`** once legacy CRC-32 fixtures are migrated *(Dev)*.
 12. **Build minimal Tailscale-only `id_service` HTTP/TLS API** wrapping `bamid` + `sync.writer_lease` (`fencing_epoch`) + `sync.sequence_block` *(Dev — Stage 2)*.
-13. **Add `postgres:16` service container to CI** running `22.sql` & `id_service` integration tests *(Dev)*.
+13. **Add `postgres:17` service container to CI** running `22.sql` & `id_service` integration tests *(Dev)*.
 14. **Draft `Retention-Register-v1.0.md` + `nj_holidays.json`** for OPRA deadlines *(Rose — Compliance)*.
 15. **Configure Backblaze B2 bucket with ≥60–90 day object lock** and execute first real `V3` restore check *(Ops)*.
 16. **Complete live Paperless `cutover_inventory` (incl. Trash)** and Canon DR-C225 Code-39 contrast trial *(Rose / Ops)*.
@@ -360,5 +360,5 @@ Full enforceable SOPs, unintended consequences, and third-party matrix: [`Polici
 
 ## 12. Decisions Locked (`2026-12-28`) & Open Draft Items
 
-- **1A–8A:** All resolved and recorded in §6 above (`TT{L}{NNNNN}`, LAN-first HP VM 102, `'GRADED'`, NJ holidays, `ET` year prefix / `UTC` DB, GET-only dashboard + reversible `server.ts`, hybrid public-cleared cloud AI gate, PR #17 & `mtime` migration).
+- **1A–8A:** All resolved and recorded in §6 above (`TT{L}{NNNNN}`, bam-core-02 primary with HPE backup, `'GRADED'`, NJ holidays, `ET` year prefix / `UTC` DB, GET-only dashboard + reversible `server.ts`, hybrid public-cleared cloud AI gate, PR #17 & `mtime` migration).
 - **Completed in PR #21:** `airfile/bamid.py` now defaults `AIRFILE_CHECK_ALGO` to `iso7064_mod37_36` (and `allocate()` always mints ISO 7064); `airfile/deletion.py` uses `HUMAN_ADMIN = "bamadmin"` (keeping stricter file-by-file SHA-256 verification); `NASID & CATID v1.0` implemented in `airfile/nasid.py` + `tools/catid_admin.py` (`bamnas`-only); **`AIRID` (`AIR-`)** implemented in `airfile/airid.py` + `ids.air_record` (**system-wide across the entire Baron RMS**, 53 tables total).

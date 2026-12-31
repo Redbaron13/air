@@ -11,6 +11,7 @@ import json
 import re
 from pathlib import Path
 
+from pipeline.air.db_payload_guard import assert_safe_for_postgres, sanitize_payload
 from pipeline.air.journal import Journal
 from pipeline.air.paths import journal_path
 
@@ -43,7 +44,7 @@ TABLES = (
 )
 
 
-def snapshot(journal: Journal) -> dict[str, list[dict]]:
+def snapshot(journal: Journal, *, library_root: Path | None = None) -> dict[str, list[dict]]:
     payload = {}
     for table, statement in _SNAPSHOT_SQL.items():
         rows = journal.query(statement)
@@ -66,7 +67,8 @@ def snapshot(journal: Journal) -> dict[str, list[dict]]:
             }
         )
     payload["asset_relations"] = relations
-    return payload
+    root = str(library_root) if library_root is not None else None
+    return sanitize_payload(payload, library_root=root)
 
 
 def database_url(neon: bool, target_env: str | None = None) -> str | None:
@@ -78,7 +80,7 @@ def database_url(neon: bool, target_env: str | None = None) -> str | None:
 def sync_library(root: Path, neon: bool = False, target_env: str | None = None) -> dict:
     journal = Journal(journal_path(root))
     try:
-        payload = snapshot(journal)
+        payload = snapshot(journal, library_root=root)
     finally:
         journal.close()
     url = database_url(neon, target_env=target_env)
@@ -103,6 +105,7 @@ def sync_library(root: Path, neon: bool = False, target_env: str | None = None) 
 def _apply(url: str, payload: dict[str, list[dict]]) -> dict[str, int]:
     import psycopg
 
+    assert_safe_for_postgres(payload)
     schema = Path(__file__).resolve().parents[1] / "sql" / "init_schema.sql"
     counts = {}
     with psycopg.connect(url) as conn:

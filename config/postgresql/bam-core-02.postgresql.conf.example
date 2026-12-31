@@ -1,0 +1,22 @@
+# PostgreSQL 17 settings sized for bam-core-02 air-db: 3 vCPU, 3.7 GB RAM, 75 GB disk.
+# Apply to the air-db container only. Do not apply to the unidentified `postgres` project.
+# These are starting values, not secrets.
+
+listen_addresses = '*'
+max_connections = 40
+shared_buffers = 512MB
+effective_cache_size = 2GB
+maintenance_work_mem = 128MB
+work_mem = 8MB
+wal_buffers = 16MB
+checkpoint_completion_target = 0.9
+random_page_cost = 1.1
+effective_io_concurrency = 100
+max_wal_size = 1GB
+min_wal_size = 256MB
+wal_level = replica
+archive_mode = on
+archive_command = 'pgbackrest --stanza=air-db archive-push %p'
+max_wal_senders = 3
+wal_keep_size = 512MB
+huge_pages = off

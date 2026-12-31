@@ -89,3 +89,9 @@ class ServiceTests(unittest.TestCase):
             urlopen(origin + link)
         self.assertEqual(revoked.exception.code, 403)
         revoked.exception.close()
+
+try:
+    from restore_gate import install_unit_test_restore_record
+except ImportError:
+    from airfile.restore_gate import install_unit_test_restore_record
+install_unit_test_restore_record()

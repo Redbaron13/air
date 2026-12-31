@@ -40,7 +40,7 @@ All sources were read only. None was modified.
 | v0.7 archive | `/workspace/team/shared/rok/bam-records-vault-v0.7-archive/` | Previous version, unchanged |
 | Kevin, Dec 21, 2:08 AM ET | Review comments on v0.7 | Decision guide request; database, offline, interoperability and automation wishes |
 | Neon and Supabase connectors | Read-only project lists, Dec 21 | Existing projects for the cloud master comparison |
-| Local PostgreSQL 16 test database on the box | Loaded `22 Identifier Database Design.sql` | Schema check only; nothing applied elsewhere |
+| Local PostgreSQL 16 test database on the box | Loaded `22 Identifier Database Design.sql` | Schema check only; nothing applied elsewhere. Production and CI now use PostgreSQL 17. |
 
 ## Not verified (live-host checks pending)
 

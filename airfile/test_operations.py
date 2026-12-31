@@ -133,3 +133,9 @@ class Operations(unittest.TestCase):
         subprocess.run(command+["reconcile","--ledger",str(export),"--inventory",str(inventory),"--commit"],check=True)
         self.assertEqual(b,allocate("two"))
         self.assertEqual(media_ids.parse(allocate("three")),("media",3,3))
+
+try:
+    from restore_gate import install_unit_test_restore_record
+except ImportError:
+    from airfile.restore_gate import install_unit_test_restore_record
+install_unit_test_restore_record()

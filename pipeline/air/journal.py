@@ -671,6 +671,15 @@ class Journal:
                 "AIR_ID_SERVICE_URL is configured; online id_service HTTP client is not yet wired. "
                 "Lease a local sync.sequence_block via lease_tt_block() or unset AIR_ID_SERVICE_URL for provisional local prep."
             )
+        try:
+            from airfile.restore_gate import require_successful_restore_test
+        except ImportError:
+            import sys
+            airfile_dir = str(Path(__file__).resolve().parents[2] / "airfile")
+            if airfile_dir not in sys.path:
+                sys.path.insert(0, airfile_dir)
+            from restore_gate import require_successful_restore_test
+        require_successful_restore_test()
         self.conn.execute("BEGIN IMMEDIATE")
         try:
             row = self.conn.execute(

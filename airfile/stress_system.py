@@ -24,6 +24,7 @@ import private_opra
 import recovery
 import repository
 import workflows
+from restore_gate import install_unit_test_restore_record
 from airfile import overview
 from engine import cycle,db,init,sha,stage
 from media_bridge import handoff
@@ -246,4 +247,5 @@ if __name__=="__main__":
     if args.count<4 or args.mib<1:p.error("Use at least four small files and one MiB.")
     for k in list(os.environ):
         if k.startswith("AIRFILE_"):del os.environ[k]
+    install_unit_test_restore_record()
     with tempfile.TemporaryDirectory() as d:print(json.dumps(exercise(Path(d),args),indent=2))

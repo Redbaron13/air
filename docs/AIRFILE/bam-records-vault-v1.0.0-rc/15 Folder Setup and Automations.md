@@ -57,7 +57,7 @@ R_OPRA/                          vol2
   OPRARepositoryIntake/[ORQ-.../]
   records/<ORQ>/
   _review/
-  _admin/{opra.sqlite (superseded), snapshots/}   # opra.* & priv.place_geo in Neon PostgreSQL
+  _admin/{opra.sqlite (superseded), snapshots/}   # opra.* & priv.place_geo in self-hosted PostgreSQL 17 on bam-core-02
 T_Transfer/                      vol2
   full-drives/<label>-<YYYYMMDD>/
   historical-records/
@@ -73,7 +73,7 @@ B_BAM/  E_Education/  K_Personal/  vol2
 C_CopyBackups/                   vol2
   vol1/{N_MediaPipeliNe-admin, W_WorkDir, docker-config}/
   idtool/
-D_Development/bam-idtool/{code, state}/    vol2 (id_service standby #2; Neon PG master)
+D_Development/bam-idtool/{code, state}/    vol2 (id_service support; Postgres 17 on bam-core-02 primary, HPE backup)
 TimeMachine (share)              vol2, 2 TB
 ```
 

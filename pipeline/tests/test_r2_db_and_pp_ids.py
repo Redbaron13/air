@@ -239,7 +239,7 @@ class PpIdsAndR2DatabaseTests(unittest.TestCase):
 
                 # Snapshot includes publication_records and identifier_registry
                 journal = Journal(journal_path(root))
-                snap = sync.snapshot(journal)
+                snap = sync.snapshot(journal, library_root=root)
                 journal.close()
                 self.assertEqual(len(snap["publication_records"]), 4)
                 self.assertEqual(len(snap["public_copy_approvals"]), 4)
@@ -256,3 +256,6 @@ class PpIdsAndR2DatabaseTests(unittest.TestCase):
         sel = select_storage({"AIR_STORAGE_PROVIDER": "gcs", "GCS_BUCKET": "bam-gcs-test", "GCS_BEARER_TOKEN": "tok-123"})
         store = build_storage(sel)
         self.assertIsInstance(store.transport, GCSHttpTransport)
+
+from airfile.restore_gate import install_unit_test_restore_record
+install_unit_test_restore_record()

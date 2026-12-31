@@ -567,3 +567,6 @@ class ManifestAndSyncTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+from airfile.restore_gate import install_unit_test_restore_record
+install_unit_test_restore_record()

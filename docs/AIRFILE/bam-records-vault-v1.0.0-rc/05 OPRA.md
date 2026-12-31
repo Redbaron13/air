@@ -34,7 +34,7 @@ R_OPRA/
       2026-11-30_camden-county_email_OPR-26-000001-4.pdf
   _review/
   _admin/
-    opra.sqlite        # superseded as primary; opra.* lives in Neon PostgreSQL
+    opra.sqlite        # superseded as primary; opra.* lives in self-hosted PostgreSQL 17 on bam-core-02
     snapshots/
 ```
 
@@ -44,7 +44,7 @@ Per Kevin's Dec 21, 9:06 AM ET decision [K] (Decision 5), **`svc-rose` is kept o
 
 ## Database authority (v1.0.0-rc)
 
-`opra.*` (and `priv.place_geo`) live in the **Neon PostgreSQL master** (verify actual PG version via `SELECT version();`), keeping the OPRA house database logically separate as a secondary schema/database rather than `R_OPRA/_admin/opra.sqlite` (which is **superseded as primary**).
+`opra.*` (and `priv.place_geo`) live in **self-hosted PostgreSQL 17 on bam-core-02** (HPE backup; verify with `SELECT version();`), keeping the OPRA house database logically separate as a secondary schema/database rather than `R_OPRA/_admin/opra.sqlite` (which is **superseded as primary**).
 
 ## Backup
 

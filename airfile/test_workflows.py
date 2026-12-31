@@ -141,3 +141,9 @@ class WorkflowTests(unittest.TestCase):
         jid=self.act('restore',backup=j,approve=True,hash=p['hash'],drill='bad')['id'];w.run_one(self.r)
         self.assertFalse(w.output(self.r,jid).exists());self.assertEqual(overview(self.r)['workflows']['jobs'][0]['status'],'failed')
 if __name__=='__main__':unittest.main()
+
+try:
+    from restore_gate import install_unit_test_restore_record
+except ImportError:
+    from airfile.restore_gate import install_unit_test_restore_record
+install_unit_test_restore_record()

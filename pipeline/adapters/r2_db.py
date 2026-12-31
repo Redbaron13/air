@@ -154,7 +154,7 @@ class R2DatabaseConnection:
         ensure_postgres_schema(url)
         journal = Journal(journal_path(root))
         try:
-            payload = sync.snapshot(journal)
+            payload = sync.snapshot(journal, library_root=root)
         finally:
             journal.close()
         applied = sync._apply(url, payload)

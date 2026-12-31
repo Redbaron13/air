@@ -1,0 +1,37 @@
+# pgBackRest template for air-db (PostgreSQL 17) on bam-core-02.
+# Point this stanza at air-db only. Do not back up the unidentified Compose
+# project `postgres` or volume `postgres_postgres_data`.
+# Copy to the host and fill secrets from the vault.
+# No live keys, host IPs, or serials belong here.
+
+[global]
+repo1-type=s3
+repo1-s3-endpoint=s3.us-west-000.backblazeb2.com
+repo1-s3-bucket=BAM_PGBACKREST_BUCKET
+repo1-s3-region=us-west-000
+repo1-s3-key=B2_KEY_ID_FROM_VAULT
+repo1-s3-key-secret=B2_APPLICATION_KEY_FROM_VAULT
+repo1-s3-uri-style=path
+repo1-path=/air/pgbackrest
+repo1-cipher-type=aes-256-cbc
+repo1-cipher-pass=PGBACKREST_CIPHER_PASS_FROM_VAULT
+repo1-retention-full=4
+repo1-retention-diff=14
+repo1-bundle=y
+repo1-block=y
+start-fast=y
+process-max=2
+compress-type=zst
+log-level-console=info
+log-level-file=detail
+
+# Yearly backups keep 10 years. Decided by Kevin.
+# Source: Kevin's direct message to Rose, Dec 30, 2026, 5:06 AM ET: "Yearly backups keep 10 years"
+# Backups holding legal-hold data are never pruned.
+# repo1-retention-full-type=time
+# Yearly archive prefix: repo1-path=/air/pgbackrest-yearly
+
+[air-db]
+pg1-path=/var/lib/postgresql/data
+pg1-port=5432
+pg1-user=air_db

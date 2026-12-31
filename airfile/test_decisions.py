@@ -255,3 +255,9 @@ class Decisions(unittest.TestCase):
                 "kind": "scratch",
             })
         self.assertTrue(Path(mismatch["path"]).exists())
+
+try:
+    from restore_gate import install_unit_test_restore_record
+except ImportError:
+    from airfile.restore_gate import install_unit_test_restore_record
+install_unit_test_restore_record()
