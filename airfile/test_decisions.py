@@ -1,6 +1,7 @@
 """December 11, 2026 rules. These tests do not activate AIRFILE production cutover."""
 import contextlib
 import hashlib
+import json
 import os
 import sqlite3
 import tempfile
@@ -54,20 +55,62 @@ class Decisions(unittest.TestCase):
         self.assertEqual(row["status"], "bound")
         self.assertEqual(len(row["first_hash"]), 64)
 
-    def _member(self, name, text, record_class="scratch"):
+    def _member(self, name, text, record_class="scratch", trigger_date="2010-01-01"):
         path = self.root / name
         path.write_text(text)
-        return {"path": str(path), "sha256": hashlib.sha256(text.encode()).hexdigest(), "record_class": record_class}
+        return {
+            "path": str(path),
+            "sha256": hashlib.sha256(text.encode()).hexdigest(),
+            "record_class": record_class,
+            "trigger_date": trigger_date,
+        }
 
     def _register(self, **overrides):
         register = {
+            "version": "test-fixture",
+            "status": "test",
+            "retention_owner": "roK",
+            "permanent_destruction_approvers": list(deletion.APPROVERS),
             "classes": {
-                "scratch": {"retain_until": None, "legal_hold": False, "disposable": True},
-                "records": {"retain_until": "2099-01-01", "legal_hold": False, "disposable": False},
-                "held": {"retain_until": None, "legal_hold": True, "disposable": False},
-            }
+                "scratch": {
+                    "legal_hold": False,
+                    "disposable": True,
+                    "share": "W_WorkDir/",
+                    "hold_days": 90,
+                    "disposition": "destroy",
+                    "approval_tier": "scratch",
+                },
+                "records": {
+                    "legal_hold": False,
+                    "disposable": True,
+                    "share": "B_BAM/",
+                    "hold_years": 7,
+                    "disposition": "destroy",
+                    "approval_tier": "permanent",
+                },
+                "held": {
+                    "legal_hold": True,
+                    "disposable": True,
+                    "share": "K_Personal/",
+                    "hold_years": 1,
+                    "disposition": "permanent",
+                    "approval_tier": "permanent",
+                },
+            },
         }
         register.update(overrides)
+        return register
+
+    def _install_register(self, register=None):
+        register = register or self._register()
+        path = self.base / "fixture-register.json"
+        raw = (json.dumps(register, indent=2) + "\n").encode()
+        path.write_bytes(raw)
+        digest = hashlib.sha256(raw).hexdigest()
+        stacked = contextlib.ExitStack()
+        stacked.enter_context(patch.object(deletion, "REGISTER_PATH", path))
+        stacked.enter_context(patch.object(deletion, "PINNED_REGISTER_SHA256", digest))
+        self.addCleanup(stacked.close)
         return register
 
     def _approvals(self, **overrides):
@@ -77,8 +120,9 @@ class Decisions(unittest.TestCase):
         return votes
 
     def test_bot_deletion_requires_full_offsite_readback(self):
+        self._install_register()
         item = self._member("keep.txt", "bytes")
-        gate = {"retention_register": self._register(), "kind": "scratch"}
+        gate = {"kind": "scratch"}
         with patch.dict(os.environ, {"AIRFILE_BOT": "1"}):
             with self.assertRaisesRegex(ValueError, "Deletion blocked"):
                 controls.act(self.root, {"action": "retire", "files": [item], "caller": "bot", **gate})
@@ -92,6 +136,7 @@ class Decisions(unittest.TestCase):
         self.assertFalse(Path(item["path"]).exists())
 
     def test_break_glass_is_kevin_only_and_leaves_an_immutable_audit(self):
+        self._install_register()
         item = self._member("gone.txt", "override")
         digest, _rows = deletion.manifest_digest([item])
         request = {
@@ -100,7 +145,6 @@ class Decisions(unittest.TestCase):
             "acknowledgements": list(deletion.WARNINGS),
             "confirmation": deletion.confirmation_phrase(digest),
             "interactive": True,
-            "retention_register": self._register(),
             "kind": "scratch",
         }
         with self.assertRaisesRegex(ValueError, "bamadmin"):
@@ -145,55 +189,57 @@ class Decisions(unittest.TestCase):
                 c.execute("DELETE FROM deletion_audit")
 
     def test_sop09_refuses_missing_register_hold_retention_and_incomplete_approvals(self):
-        item = self._member("archive.txt", "keep-me", record_class="records")
+        item = self._member("archive.txt", "keep-me", record_class="records", trigger_date="2026-01-01")
         evidence = {item["sha256"]: {"backup_sha256": item["sha256"], "readback_sha256": item["sha256"], "offsite": True}}
-        with self.assertRaisesRegex(ValueError, "retention register"):
-            controls.act(self.root, {"action": "retire", "files": [item], "evidence": evidence, "kind": "permanent"})
+        missing = self.base / "missing-register.json"
+        with patch.object(deletion, "REGISTER_PATH", missing):
+            with self.assertRaisesRegex(ValueError, "retention register"):
+                controls.act(self.root, {"action": "retire", "files": [item], "evidence": evidence, "kind": "permanent"})
         self.assertTrue(Path(item["path"]).exists())
+        self._install_register()
         held = self._member("held.txt", "held-bytes", record_class="held")
         held_evidence = {held["sha256"]: {"backup_sha256": held["sha256"], "readback_sha256": held["sha256"], "offsite": True}}
         with self.assertRaisesRegex(ValueError, "legal hold"):
             controls.act(self.root, {
                 "action": "retire", "files": [held], "evidence": held_evidence, "kind": "permanent",
-                "retention_register": self._register(), "approvals": self._approvals(),
+                "approvals": self._approvals(),
             })
         self.assertTrue(Path(held["path"]).exists())
         with self.assertRaisesRegex(ValueError, "retention"):
             controls.act(self.root, {
                 "action": "retire", "files": [item], "evidence": evidence, "kind": "permanent",
-                "retention_register": self._register(), "approvals": self._approvals(),
+                "approvals": self._approvals(),
             })
         self.assertTrue(Path(item["path"]).exists())
-        scratch = self._member("scratch.txt", "scratch-bytes", record_class="scratch")
-        scratch_evidence = {scratch["sha256"]: {"backup_sha256": scratch["sha256"], "readback_sha256": scratch["sha256"], "offsite": True}}
+        permanent = self._member("books.txt", "books-bytes", record_class="records", trigger_date="2010-01-01")
+        permanent_evidence = {permanent["sha256"]: {"backup_sha256": permanent["sha256"], "readback_sha256": permanent["sha256"], "offsite": True}}
         with self.assertRaisesRegex(ValueError, "approv"):
             controls.act(self.root, {
-                "action": "retire", "files": [scratch], "evidence": scratch_evidence, "kind": "permanent",
-                "retention_register": self._register(),
+                "action": "retire", "files": [permanent], "evidence": permanent_evidence, "kind": "permanent",
             })
         with self.assertRaisesRegex(ValueError, "no-go"):
             controls.act(self.root, {
-                "action": "retire", "files": [scratch], "evidence": scratch_evidence, "kind": "permanent",
-                "retention_register": self._register(), "approvals": self._approvals(Rose="no-go"),
+                "action": "retire", "files": [permanent], "evidence": permanent_evidence, "kind": "permanent",
+                "approvals": self._approvals(Rose="no-go"),
             })
-        missing = self._approvals()
-        missing.pop("Hector")
+        missing_votes = self._approvals()
+        missing_votes.pop("Hector")
         with self.assertRaisesRegex(ValueError, "approv"):
             controls.act(self.root, {
-                "action": "retire", "files": [scratch], "evidence": scratch_evidence, "kind": "permanent",
-                "retention_register": self._register(), "approvals": missing,
+                "action": "retire", "files": [permanent], "evidence": permanent_evidence, "kind": "permanent",
+                "approvals": missing_votes,
             })
-        self.assertTrue(Path(scratch["path"]).exists())
+        self.assertTrue(Path(permanent["path"]).exists())
 
     def test_sop09_permanent_happy_path_requires_register_approvals_and_hashes(self):
-        item = self._member("dispose.txt", "dispose-bytes", record_class="scratch")
+        self._install_register()
+        item = self._member("dispose.txt", "dispose-bytes", record_class="records", trigger_date="2010-01-01")
         evidence = {item["sha256"]: {"backup_sha256": item["sha256"], "readback_sha256": item["sha256"], "offsite": True}}
         result = controls.act(self.root, {
             "action": "retire",
             "files": [item],
             "evidence": evidence,
             "kind": "permanent",
-            "retention_register": self._register(),
             "approvals": self._approvals(),
         })
         self.assertEqual(result["path"], "verified-backup")
@@ -206,8 +252,6 @@ class Decisions(unittest.TestCase):
                 "action": "retire",
                 "files": [mismatch],
                 "evidence": bad,
-                "kind": "permanent",
-                "retention_register": self._register(),
-                "approvals": self._approvals(),
+                "kind": "scratch",
             })
         self.assertTrue(Path(mismatch["path"]).exists())
