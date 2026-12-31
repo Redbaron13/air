@@ -68,6 +68,16 @@ class TestInit(Base):
         self.assertEqual(c.execute("SELECT unlocked FROM write_gate").fetchone()[0], 0)
         c.close()
 
+    def test_new_items_default_cloud_blocked(self):
+        self.add_item()
+        c = sqlite3.connect(self.db)
+        try:
+            row = c.execute("SELECT ownership, cloud_ok FROM media_items").fetchone()
+        finally:
+            c.close()
+        self.assertIsNone(row[0])
+        self.assertEqual(row[1], 0)
+
     def test_init_idempotent(self):
         self.add_item()
         r = run("init", "--owner-myra", db_dir=self.dir)

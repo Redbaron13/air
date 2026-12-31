@@ -50,7 +50,7 @@ ITEM_COLUMNS = [
     "original_source_path", "filename", "media_type", "project_slug", "loc_id",
     "location_id", "shoot_id", "location_label", "capture_datetime", "description", "shot_angle",
     "width_px", "height_px", "duration_s", "tags", "metadata_json", "qc_status",
-    "clearance_status", "client_status", "privacy_flags", "kevin_approved",
+    "clearance_status", "client_status", "ownership", "cloud_ok", "privacy_flags", "kevin_approved",
     "review_status", "reviewed_by_bot", "reviewed_at", "updated_by", "updated_at",
 ]
 
@@ -62,6 +62,7 @@ ENUMS = {
     "qc_status": {"pass", "review", "fail", "not-checked"},
     "clearance_status": {"cleared", "needs-cody", "needs-blur", "hold", "rejected", "unchecked"},
     "client_status": {"self-initiated", "client-cleared", "client-private", "unknown"},
+    "ownership": {"own", "client"},
     "kevin_approved": {"y", "n"},
     "review_status": {"reviewed", "needs-recheck", "superseded"},
 }
@@ -72,12 +73,12 @@ CONTENT_FIELDS = [
     "filename", "media_type", "project_slug", "loc_id", "location_id", "shoot_id", "location_label",
     "capture_datetime", "description", "shot_angle", "width_px", "height_px",
     "duration_s", "tags", "metadata_json", "qc_status", "clearance_status",
-    "client_status", "privacy_flags", "kevin_approved", "review_status",
+    "client_status", "ownership", "cloud_ok", "privacy_flags", "kevin_approved", "review_status",
 ]
 NEW_REQUIRED = ["source_system", "file_path", "filename", "media_type"]
 NULLABLE_FIELDS = {"src_id", "sha256", "pp_id", "original_source_path", "project_slug",
                    "loc_id", "location_id", "shoot_id", "location_label", "capture_datetime",
-                   "shot_angle", "width_px", "height_px", "duration_s"}
+                   "shot_angle", "width_px", "height_px", "duration_s", "ownership"}
 INT_FIELDS = {"width_px", "height_px"}
 FLOAT_FIELDS = {"duration_s"}
 # Accepted aliases from earlier drafts, normalized to the signed-off column names.
@@ -291,6 +292,11 @@ def init_catalog(paths: Paths) -> dict:
         conn.execute("PRAGMA journal_mode = WAL")
         conn.execute("PRAGMA foreign_keys = ON")
         conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(media_items)")}
+        if "ownership" not in columns:
+            conn.execute("ALTER TABLE media_items ADD COLUMN ownership TEXT")
+        if "cloud_ok" not in columns:
+            conn.execute("ALTER TABLE media_items ADD COLUMN cloud_ok INTEGER NOT NULL DEFAULT 0")
         mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
     finally:
         conn.close()
@@ -333,6 +339,9 @@ def normalize_fields(raw: dict, *, partial: bool) -> dict:
             if col == "metadata_json":
                 out[col] = "{}"
                 continue
+            if col == "cloud_ok":
+                out[col] = 0
+                continue
             raise CatalogError(f"{col} cannot be empty")
         if col in INT_FIELDS:
             try:
@@ -357,6 +366,15 @@ def normalize_fields(raw: dict, *, partial: bool) -> dict:
                 except (TypeError, ValueError):
                     raise CatalogError("metadata_json must be valid JSON")
                 out[col] = str(value)
+        elif col == "cloud_ok":
+            if isinstance(value, bool):
+                out[col] = 1 if value else 0
+            elif str(value).strip().lower() in {"1", "true", "y", "yes"}:
+                out[col] = 1
+            elif str(value).strip().lower() in {"0", "false", "n", "no"}:
+                out[col] = 0
+            else:
+                raise CatalogError("cloud_ok must be true or false")
         elif col == "media_type" and str(value).strip().lower() == "still":
             out[col] = "photo"  # older inventories use "still"
         elif col == "tags" and isinstance(value, list):
@@ -759,7 +777,8 @@ def _insert_item(conn, fields: dict, reviewed_by: str, reviewed_at: str | None, 
     row = {c: None for c in ITEM_COLUMNS}
     row.update({k: v for k, v in fields.items() if k in ITEM_COLUMNS})
     defaults = {"description": "", "tags": "", "metadata_json": "{}", "qc_status": "not-checked",
-                "clearance_status": "unchecked", "client_status": "unknown", "privacy_flags": "",
+                "clearance_status": "unchecked", "client_status": "unknown", "ownership": None,
+                "cloud_ok": 0, "privacy_flags": "",
                 "kevin_approved": "n", "review_status": "reviewed"}
     for k, v in defaults.items():
         if row.get(k) is None:

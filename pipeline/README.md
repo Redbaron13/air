@@ -64,7 +64,7 @@ python3 -m pipeline.air --library library <command>
 | `prep init` | folders and `tempID.db` | local disk |
 | `prep scan` | temp ids, duplicates, keyframes, originals | local disk, `ffmpeg` for video frames |
 | `sync` | Postgres when `DATABASE_URL` is set | nothing when the URL is unset |
-| `sync --neon` | Neon when `DATABASE_URL_BAM_PIPELINE` / `_DEV` / `NEON_DATABASE_URL` is set (respects `AIR_DB_ENV=prod\|dev`; never uses `DATABASE_URL_BAM_REGISTRY`) | nothing when unset |
+| `sync --neon --env prod\|dev` | Neon when the matching pipeline URL is set. Requires explicit `prod` or `dev` (`--env` or `AIR_DB_ENV`); never falls back to `_DEV` when unset; never uses `DATABASE_URL_BAM_REGISTRY` | error when env is unset |
 | `ai exif` | pitch, GPS, locked shot tags | `exiftool` for values; otherwise records an empty read |
 | `ai describe` | one description per still, keyframe, or 3D file | vision backend below |
 | `ai reason` | catalog tags and unsaved proposals | vision backend below |
@@ -96,6 +96,7 @@ Video and 3D files are ingested and tagged. `derive` does not invent a still for
 - `skip` writes no visual description and does not open a network connection. This is the default when `OLLAMA_URL` is unset.
 - `ollama` calls `OLLAMA_URL` (default `http://127.0.0.1:11434`) with `OLLAMA_VISION_MODEL` (default `qwen2.5-vl:3b`). This is the default when `OLLAMA_URL` is set and `AIR_VISION_BACKEND` is empty.
 - `azure` calls `AZURE_OPENAI_ENDPOINT` (default `https://bam-pipeline.openai.azure.com`) and `AZURE_OPENAI_DEPLOYMENT` (default `gpt-4o`). It exits unless `AZURE_OPENAI_API_KEY` is set. The key is read from the environment and is not written by these commands.
+- `AIR_CLOUD_FALLBACK=off` (default) never sends an item to cloud because local Ollama is down. `nonsensitive` may use `CF_AI_GATEWAY_URL` (base ending in `/air-fallback`) and `CF_AI_GATEWAY_TOKEN` only when the local Ollama health check fails and the item type is allowlisted. The request goes to `/compat/chat/completions` with model `CF_AI_GATEWAY_MODEL` (default `workers-ai/@cf/mistralai/mistral-small-3.1-24b-instruct`). Images are sent as a metadata-stripped JPEG preview with longest side max 1920 px. Gemma alternatives reject images under 10 px. Deprecated Llama 3.1 8B returns 410. Cloud also requires `clearance_status=cleared` and job `ownership=own`, or `ownership=client` with `cloud_ok`. OPRA, legal, medical, benefits, `client`, and `priv.*` stay queued. `--allow-cloud-public` and `--allow-free-cloud` remain the manual override, and the public / cleared / GPS-stripped gate still applies.
 
 Describe, reason, and validate each receive that one still, keyframe, or model view. Reason and validate also receive the description already stored for that file. Synthesize reads those finished rows and writes the combined video or model-set record. It does not delete the individual rows. A video is not auto-accepted from a single keyframe. A model set is not auto-accepted from a single view. Auto-accept also requires an agreement score of at least 0.85, alt text, at least 10 content tags from the catalog, and `rights_status` of `cleared`. Anything short of that stays `PENDING_HUMAN` on `approval_state`. `id` and `derive` update `workflow_state` and leave `approval_state` in place, so a later manifest still includes an approved still.
 
@@ -121,7 +122,7 @@ Describe, reason, and validate each receive that one still, keyframe, or model v
 docker compose -f docker-compose.yml up -d
 ```
 
-`prep` still runs on the local library with no Docker and no network. `sync` is a no-op until `DATABASE_URL` is set. `sync --neon` is a no-op until `NEON_DATABASE_URL` is set. `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` in `.env.example` are the local defaults. The password there is a placeholder.
+`prep` still runs on the local library with no Docker and no network. `sync` is a no-op until `DATABASE_URL` is set. `sync --neon` requires `--env prod|dev` or `AIR_DB_ENV=prod|dev`; unset fails closed and never falls back to `DATABASE_URL_BAM_PIPELINE_DEV`. `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` in `.env.example` are the local defaults. The password there is a placeholder.
 
 ## What these tests run
 

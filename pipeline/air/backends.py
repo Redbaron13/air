@@ -4,10 +4,29 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import logging
 import os
 import urllib.parse
 import urllib.request
 from pathlib import Path
+
+LOG = logging.getLogger("pipeline.air.backends")
+CLOUD_FALLBACK_MODES = frozenset({"off", "nonsensitive"})
+CLOUD_FALLBACK_ALLOWLIST = frozenset({
+    "media_metadata",
+    "captions",
+    "public_docs",
+})
+CLOUD_FALLBACK_BLOCKED = frozenset({
+    "opra",
+    "legal",
+    "medical",
+    "benefits",
+    "privileged",
+    "client",
+})
+DEFAULT_CF_AI_GATEWAY_MODEL = "workers-ai/@cf/mistralai/mistral-small-3.1-24b-instruct"
+CLOUD_PREVIEW_MAX_SIDE = 1920
 
 
 class BackendError(RuntimeError):
@@ -15,22 +34,6 @@ class BackendError(RuntimeError):
 
 
 REMOTE_CLOUD_BACKENDS = frozenset({"azure", "cf-ai-gateway"})
-_TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
-
-
-def is_local_ollama_url(url: str) -> bool:
-    """Return True only for loopback, RFC1918 private LAN, or Tailscale CGNAT HTTP(S) Ollama URLs."""
-    parsed = urllib.parse.urlparse((url or "").strip())
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        return False
-    host = parsed.hostname.lower()
-    if host == "localhost":
-        return True
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    return ip.is_loopback or ip.is_private or ip in _TAILSCALE_NET
 _TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
 
 
@@ -64,7 +67,105 @@ def assert_cloud_ai_allowed(asset_meta: dict | None, *, allow_cloud_public: bool
         raise BackendError("Cloud AI refused: preview must have GPS/EXIF stripped first.")
 
 
+def cloud_fallback_mode(environ=None) -> str:
+    env = os.environ if environ is None else environ
+    raw = env.get("AIR_CLOUD_FALLBACK")
+    if raw is None or str(raw).strip() == "":
+        return "off"
+    mode = str(raw).strip().lower()
+    if mode not in CLOUD_FALLBACK_MODES:
+        raise BackendError(
+            f"AIR_CLOUD_FALLBACK must be 'off' or 'nonsensitive' (got {raw!r}). Refusing to start."
+        )
+    return mode
+
+
+def ollama_healthy(url: str | None = None) -> bool:
+    base = (url or os.environ.get("OLLAMA_URL") or "http://127.0.0.1:11434").rstrip("/")
+    if not is_local_ollama_url(base):
+        return False
+    request = urllib.request.Request(f"{base}/api/tags", method="GET")
+    try:
+        with urllib.request.urlopen(request, timeout=2) as response:
+            return 200 <= getattr(response, "status", 200) < 300
+    except Exception:
+        return False
+
+
+def _item_type(asset_meta: dict | None) -> str:
+    meta = asset_meta or {}
+    for key in ("data_type", "record_class", "schema", "sensitivity"):
+        value = str(meta.get(key) or "").strip().lower()
+        if value:
+            return value
+    return "unclassified"
+
+
+def _cloud_ok(value) -> bool:
+    return value is True or value == 1 or str(value).strip().lower() in {"1", "true", "y", "yes"}
+
+
+def _cloud_job_allowed(asset_meta: dict | None) -> bool:
+    meta = asset_meta or {}
+    if str(meta.get("clearance_status") or "").strip().lower() != "cleared":
+        return False
+    client_status = str(meta.get("client_status") or "").strip().lower()
+    if client_status in {"unknown"}:
+        return False
+    ownership = str(meta.get("ownership") or "").strip().lower()
+    if ownership == "own":
+        return True
+    if ownership == "client" and _cloud_ok(meta.get("cloud_ok")):
+        return True
+    return False
+
+
+def _cloud_fallback_blocked(asset_meta: dict | None) -> bool:
+    meta = asset_meta or {}
+    if not _cloud_job_allowed(meta):
+        return True
+    values = [
+        str(meta.get("data_type") or ""),
+        str(meta.get("record_class") or ""),
+        str(meta.get("schema") or ""),
+        str(meta.get("sensitivity") or ""),
+        str(meta.get("table") or ""),
+    ]
+    joined = " ".join(values).lower()
+    if "priv." in joined or joined.startswith("priv") or " priv" in f" {joined}":
+        return True
+    tokens = {part.strip() for part in joined.replace("/", " ").replace(".", " ").split() if part.strip()}
+    return bool(tokens & CLOUD_FALLBACK_BLOCKED)
+
+
+def _cloud_fallback_allowlisted(asset_meta: dict | None) -> bool:
+    meta = asset_meta or {}
+    values = {
+        str(meta.get("data_type") or "").strip().lower(),
+        str(meta.get("record_class") or "").strip().lower(),
+        str(meta.get("item_type") or "").strip().lower(),
+    }
+    return bool(values & CLOUD_FALLBACK_ALLOWLIST)
+
+
+def _queued_until_ollama(asset_meta: dict | None, reason: str) -> dict:
+    meta = asset_meta or {}
+    return {
+        "queued": True,
+        "skipped": True,
+        "note": "Queued until local Ollama is back.",
+        "reason": reason,
+        "item_id": meta.get("item_id"),
+        "item_type": _item_type(meta),
+        "description": None,
+        "alt_text": None,
+        "tags": [],
+        "proposed": [],
+    }
+
+
 def resolve_backend() -> str:
+    cloud_fallback_mode()
     choice = os.environ.get("AIR_VISION_BACKEND", "").strip().lower()
     if choice == "azure":
         if not os.environ.get("AZURE_OPENAI_API_KEY"):
@@ -156,6 +257,7 @@ def complete_json(
     asset_meta: dict | None = None,
     allow_cloud_public: bool = False,
 ) -> dict:
+    mode = cloud_fallback_mode()
     if backend == "skip":
         return {
             "skipped": True,
@@ -167,15 +269,31 @@ def complete_json(
         }
     if backend == "ollama":
         ollama_url = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
-        if not is_local_ollama_url(ollama_url):
-            assert_cloud_ai_allowed(asset_meta, allow_cloud_public=allow_cloud_public)
-        return sanitize_model_output(_ollama(prompt, image_path))
+        healthy = ollama_healthy(ollama_url)
+        if healthy:
+            if not is_local_ollama_url(ollama_url):
+                assert_cloud_ai_allowed(asset_meta, allow_cloud_public=allow_cloud_public)
+            return sanitize_model_output(_ollama(prompt, image_path))
+        if mode != "nonsensitive":
+            raise BackendError("Local Ollama health check failed and AIR_CLOUD_FALLBACK is off.")
+        if _cloud_fallback_blocked(asset_meta) or not _cloud_fallback_allowlisted(asset_meta):
+            return _queued_until_ollama(asset_meta, "blocked-or-not-allowlisted")
+        assert_cloud_ai_allowed(asset_meta, allow_cloud_public=allow_cloud_public)
+        meta = asset_meta or {}
+        LOG.info(
+            "cloud_fallback item_id=%s item_type=%s backend=%s reason=%s",
+            meta.get("item_id") or "unknown",
+            _item_type(meta),
+            "cf-ai-gateway",
+            "ollama_unhealthy",
+        )
+        return sanitize_model_output(_cf_ai_gateway(prompt, image_path))
     if backend == "azure":
         assert_cloud_ai_allowed(asset_meta, allow_cloud_public=allow_cloud_public)
         return sanitize_model_output(_azure(prompt, image_path))
     if backend == "cf-ai-gateway":
         assert_cloud_ai_allowed(asset_meta, allow_cloud_public=allow_cloud_public)
-        raise BackendError("cf-ai-gateway transport not yet wired; use local ollama.")
+        return sanitize_model_output(_cf_ai_gateway(prompt, image_path))
     raise BackendError(f"unknown vision backend: {backend}")
 
 
@@ -192,6 +310,62 @@ def _ollama(prompt: str, image_path: str | None) -> dict:
 
         payload["images"] = [base64.b64encode(Path(image_path).read_bytes()).decode("ascii")]
     return _post_json(f"{base}/api/generate", payload, headers={"Content-Type": "application/json"})
+
+
+def cloud_preview_jpeg(image_path: str) -> bytes:
+    """Return a metadata-stripped JPEG preview. Never upscales. Longest side max 1920."""
+    from io import BytesIO
+
+    from PIL import Image, ImageOps
+
+    try:
+        with Image.open(image_path) as source:
+            image = ImageOps.exif_transpose(source)
+            image = image.convert("RGB")
+            width, height = image.size
+            longest = max(width, height)
+            if longest > CLOUD_PREVIEW_MAX_SIDE:
+                scale = CLOUD_PREVIEW_MAX_SIDE / longest
+                image = image.resize(
+                    (max(1, round(width * scale)), max(1, round(height * scale))),
+                    Image.Resampling.LANCZOS,
+                )
+            preview = Image.new("RGB", image.size)
+            preview.paste(image)
+            buffer = BytesIO()
+            preview.save(buffer, format="JPEG", quality=85)
+            return buffer.getvalue()
+    except Exception as exc:  # noqa: BLE001 - fail closed without sending original bytes
+        raise BackendError(f"Cloud preview failed: {exc.__class__.__name__}") from exc
+
+
+def _cf_ai_gateway(prompt: str, image_path: str | None) -> dict:
+    endpoint = (os.environ.get("CF_AI_GATEWAY_URL") or "").rstrip("/")
+    token = os.environ.get("CF_AI_GATEWAY_TOKEN") or ""
+    if not endpoint or not token:
+        raise BackendError("Cloud fallback requires CF_AI_GATEWAY_URL and CF_AI_GATEWAY_TOKEN from the environment.")
+    model = (os.environ.get("CF_AI_GATEWAY_MODEL") or DEFAULT_CF_AI_GATEWAY_MODEL).strip()
+    content: list[dict] = [{"type": "text", "text": prompt}]
+    if image_path:
+        import base64
+
+        encoded = base64.b64encode(cloud_preview_jpeg(image_path)).decode("ascii")
+        content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{encoded}"}})
+    payload = {
+        "model": model,
+        "messages": [{"role": "user", "content": content}],
+    }
+    raw = _post_json(
+        f"{endpoint}/compat/chat/completions",
+        payload,
+        headers={
+            "Content-Type": "application/json",
+            "cf-aig-authorization": f"Bearer {token}",
+            "Authorization": f"Bearer {token}",
+        },
+    )
+    message = raw.get("choices", [{}])[0].get("message", {}).get("content", "{}")
+    return _load_json(message)
 
 
 def _azure(prompt: str, image_path: str | None) -> dict:

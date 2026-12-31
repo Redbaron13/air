@@ -38,6 +38,10 @@ ASSET_COLUMNS = (
     "approval_state",
     "place_code",
     "shoot_code",
+    "clearance_status",
+    "client_status",
+    "ownership",
+    "cloud_ok",
 )
 
 ASSET_UPDATES = {
@@ -77,6 +81,10 @@ CREATE TABLE IF NOT EXISTS assets (
     approval_state TEXT,
     place_code TEXT,
     shoot_code TEXT,
+    clearance_status TEXT,
+    client_status TEXT,
+    ownership TEXT,
+    cloud_ok INTEGER NOT NULL DEFAULT 0,
     UNIQUE(sha256)
 );
 
@@ -329,9 +337,11 @@ class Journal:
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
         columns = {row[1] for row in self.conn.execute("PRAGMA table_info(assets)")}
-        for col in ("approval_state", "place_code", "shoot_code", "pp_id"):
+        for col in ("approval_state", "place_code", "shoot_code", "pp_id", "clearance_status", "client_status", "ownership"):
             if col not in columns:
                 self.conn.execute(f"ALTER TABLE assets ADD COLUMN {col} TEXT")
+        if "cloud_ok" not in columns:
+            self.conn.execute("ALTER TABLE assets ADD COLUMN cloud_ok INTEGER NOT NULL DEFAULT 0")
         loc_cols = {row[1] for row in self.conn.execute("PRAGMA table_info(locations)")}
         if "place_code" not in loc_cols:
             self.conn.execute("ALTER TABLE locations ADD COLUMN place_code TEXT")
@@ -400,7 +410,12 @@ class Journal:
         placeholders = ", ".join("?" for _ in ASSET_COLUMNS)
         self.execute(
             f"INSERT INTO assets({cols}) VALUES ({placeholders})",
-            tuple(row.get(name) if name != "workflow_state" else row.get(name) or "INGESTED" for name in ASSET_COLUMNS),
+            tuple(
+                (row.get(name) or "INGESTED") if name == "workflow_state"
+                else (0 if row.get(name) is None else row.get(name)) if name == "cloud_ok"
+                else row.get(name)
+                for name in ASSET_COLUMNS
+            ),
         )
 
     def update_asset(self, temp_id: str, **fields) -> None:

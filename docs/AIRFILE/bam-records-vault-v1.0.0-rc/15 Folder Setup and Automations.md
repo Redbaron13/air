@@ -25,7 +25,7 @@ N_MediaPipeliNe/                 vol1
   _test/
   admin/                         working CSV registry; B1 copies hourly
 G_OriginalMedia/                 vol2, read-only SMB; Lightroom YYYY/YY-MM/YY-MM-DD/ preserved
-  _admin/registry/               dated registry copies
+  admin/registry/                dated registry copies
 M_Medialibrary/                  vol2
   current/<job_id>/
     derivatives/                 public PPID (_1920w/_1080p/_thumb/_proof); WEBID internal-only

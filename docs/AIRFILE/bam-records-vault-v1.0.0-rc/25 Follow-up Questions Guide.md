@@ -11,11 +11,11 @@ owner: roK
 > [!IMPORTANT]
 > **v1.0.0-rc Resolution Note (Historical Q&A Preserved Below):**
 > This note retains the Dec 21, 2026 follow-up Q&A verbatim for audit trail. Authoritative `v1.0.0-rc` rules in [[26 Revised AIRFILE Specification (BAM Media Pipeline)]] supersede interim drafts below:
-> - **TT-ID:** `TT{L}{NNNN}-{VVV}{RRRRRR}-{C}` (19 chars, `L` before `NNNN`, opaque 3-char Crockford `VVV` decoupled from SemVer, **ISO 7064 Mod 37,36** check, no opposite-type neighbor rule; verified examples `TTA0001-H4C7E3S3E-Q`, `TTA0002-H4CF5KZNW-N`).
+> - **TT-ID:** `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}` (20 chars, `L` before `NNNNN`, opaque 3-char Crockford `VVV` decoupled from SemVer, **ISO 7064 Mod 37,36** check, no opposite-type neighbor rule; verified examples `TTA00001-H4C7E3S3E-B`, `TTA00002-H4CF5KZNW-V`).
 > - **Check Algorithm:** ISO 7064 Mod 37,36 replaces CRC-32 mod 26/36 (`W-7KQ2M9XD-T`, `DOC-0000001-A`, `ARC-2026-00001-Z`, `CKO-3VJ8T4RP-M`).
 > - **TMP:** Deprecated for new media (legacy crosswalks only); `TT-ID` is the single pre-master tracking ID.
 > - **PPID / Client Delivery:** `PPID` uses 6-digit `SEQ` (`000001–999999`), `1-hour slots × 4`, unified `_1920w` renditions; `CLIENT5` confirmed with **5-digit `{SEQ}` pad always**.
-> - **Backups & Security:** `cloud_b_allowed = false` default on sensitive classes (explicit opt-in), B2 **≥60–90 day object lock**, and P0 security **un-deferred** ([[17 Access and Go-Live Security Gate]]; scoped `paperless/staging/kevin-drop/`, never raw `consume/`).
+> - **Backups & Security:** `cloud_b_allowed = false` default on sensitive classes (explicit opt-in), B2 **≥60–90 day object lock**. bamnas hardening stays **deferred until the project is complete** ([[17 Access and Go-Live Security Gate]], [[23 Deferred Final Tasks]]; scoped `paperless/staging/kevin-drop/`, never raw `consume/`).
 
 Prepared Dec 21, 2026, 9:58 AM ET, at Kevin's request. It lists the decisions still waiting on Kevin and the follow-up questions raised by his answers to the v0.8 open decision guide. Every option is a recommendation [R] or proposal [P] until Kevin decides. Questions that affect others come first.
 
