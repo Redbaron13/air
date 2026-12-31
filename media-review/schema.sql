@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS media_items (
   qc_status            TEXT NOT NULL DEFAULT 'not-checked' CHECK (qc_status IN ('pass','review','fail','not-checked')),
   clearance_status     TEXT NOT NULL DEFAULT 'unchecked' CHECK (clearance_status IN ('cleared','needs-cody','needs-blur','hold','rejected','unchecked')),
   client_status        TEXT NOT NULL DEFAULT 'unknown' CHECK (client_status IN ('self-initiated','client-cleared','client-private','unknown')),
+  ownership            TEXT CHECK (ownership IS NULL OR ownership IN ('own','client')),
+  cloud_ok             INTEGER NOT NULL DEFAULT 0 CHECK (cloud_ok IN (0,1)),
   privacy_flags        TEXT NOT NULL DEFAULT '',
   kevin_approved       TEXT NOT NULL DEFAULT 'n' CHECK (kevin_approved IN ('y','n')),
   review_status        TEXT NOT NULL DEFAULT 'reviewed' CHECK (review_status IN ('reviewed','needs-recheck','superseded')),

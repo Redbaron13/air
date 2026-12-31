@@ -69,19 +69,19 @@ def snapshot(journal: Journal) -> dict[str, list[dict]]:
     return payload
 
 
-def database_url(neon: bool) -> str | None:
+def database_url(neon: bool, target_env: str | None = None) -> str | None:
     from pipeline.adapters.database import resolve_sync_url
 
-    return resolve_sync_url(neon=neon)
+    return resolve_sync_url(neon=neon, target_env=target_env)
 
 
-def sync_library(root: Path, neon: bool = False) -> dict:
+def sync_library(root: Path, neon: bool = False, target_env: str | None = None) -> dict:
     journal = Journal(journal_path(root))
     try:
         payload = snapshot(journal)
     finally:
         journal.close()
-    url = database_url(neon)
+    url = database_url(neon, target_env=target_env)
     if neon:
         target = "neon"
     else:

@@ -2,7 +2,7 @@
 title: "Identifier Database Design"
 version: 1.0.0-rc
 date: 2026-12-23
-status: "Release Candidate v1.0.0-rc — aligned with PostgreSQL 15+ SQL DDL (48 tables, 6 schemas)"
+status: "Release Candidate v1.0.0-rc — aligned with PostgreSQL 15+ SQL DDL (53 tables, 6 schemas)"
 owner: roK
 ---
 
@@ -10,12 +10,12 @@ owner: roK
 
 Back to [[00 Start Here]]. Related: [[02 Identifiers]], [[09 Automated ID and File Creation]], [[19 Website PPID Reference]], [[20 Protocol and Pipeline Scope]], [[21 Open Decision Guide]], [[26 Revised AIRFILE Specification (BAM Media Pipeline)]], [[27 Lightroom Classic and Creative Software Integration]], [[28 v0.9.1 Revision Rationale and Change Summary]].
 
-**Status:** Release Candidate `v1.0.0-rc`. Companion files: `22 Identifier Database Design.sql` (full greenfield PostgreSQL 15+ DDL — **48 tables across 6 schemas**) and `22 Identifier Database Design.migration_v08_to_v091.sql`.
+**Status:** Release Candidate `v1.0.0-rc`. Companion files: `22 Identifier Database Design.sql` (full greenfield PostgreSQL 15+ DDL — **53 tables across 6 schemas**) and `22 Identifier Database Design.migration_v08_to_v091.sql`.
 
 > [!IMPORTANT]
-> **Key v0.9.1 / v0.9.2 / v1.0.0-rc Database Alignment (48 Tables, 6 Schemas):**
+> **Key v0.9.1 / v0.9.2 / v1.0.0-rc Database Alignment (53 Tables, 6 Schemas):**
 > - **All 8 live-reproduced SQL bugs fixed:** `NULLS NOT DISTINCT` on `ids.website_ppid`, single active target on `ids.alias`, `UPDATE`/`DELETE`/`TRUNCATE` immutability triggers, composite `(id_uid, family)` FKs, `UNIQUE (parent_uid, rendition)` on `ids.derivative`, `ids.place` self-merge block, `ids.tt_item` label checks + `parent_tt_uid` branching DAG, and `bytes > 0` CHECK + `content_state` (`precursor_stub` / `verified` / `quarantined`).
-> - **Complete 48-table footprint:** `ids` (36), `priv` (1: `priv.place_geo`), `opra` (2: `opra.request`, `opra.production`), `biz` (2: `biz.item`, `biz.item_link`), `expired` (1: `expired.retired_identifier`), `sync` (6: incl. `sync.writer_lease` with `fencing_epoch` and `sync.job_queue`).
+> - **Complete 53-table footprint:** `ids` (37), `priv` (1: `priv.place_geo`), `opra` (2: `opra.request`, `opra.production`), `biz` (6: `biz.owner`, `biz.catid`, `biz.nasid_counter`, `biz.item`, `biz.item_catid`, `biz.item_link`), `expired` (1: `expired.retired_identifier`), `sync` (6: incl. `sync.writer_lease` with `fencing_epoch` and `sync.job_queue`).
 > - **Privacy & RBAC enforced:** `priv.place_geo` and `opra.*` isolated from `id_reader`; real `GRANT`/`REVOKE` roles (`id_service`, `id_sync`, `id_reader`, `myra_owner`, `opra_reader`, `bam_admin`); `sensitivity`, `cloud_b_allowed`, and `environment` columns added; `ids.audit_log` hash chain computed via trigger with advisory lock.
 > - **Document dual-hash tracking:** `ids.document_version` tracks both original bytes (`sha256`) and OCR'd PDF/A bytes (`pdfa_sha256`, Paperless `archive_checksum`) across the 18-status `CHECK` enum.
 > - **Atomic overlap prevention:** `sync.sequence_block` uses `EXCLUDE USING gist` instead of a race-prone trigger.
@@ -59,16 +59,16 @@ Rules carried over:
 
 | Schema | Tables | Holds | Who reads |
 | --- | --- | --- | --- |
-| `ids` | 36 | Core identifier tables, BAM media pipeline IDs, website PPIDs, records, archives, deletion/restore audits, sidecars, clients, audit | `id_service`, `myra_owner`, `id_reader` (scoped views/tables) |
+| `ids` | 37 | Core identifier tables, BAM media pipeline IDs, website PPIDs, AIR records, records, archives, deletion/restore audits, sidecars, clients, audit | `id_service`, `myra_owner`, `id_reader` (scoped views/tables) |
 | `priv` | 1 | Restricted private street addresses, GPS coordinates, and cluster radii (`priv.place_geo`) | `id_service` only (never granted to `id_reader`) |
-| `biz` | 2 | NAS-wide and business-wide registry (`biz.item`, `biz.item_link`), separate from media pipeline | Protocol jobs, Kevin |
+| `biz` | 6 | NAS-wide and business-wide registry (`biz.owner`, `biz.catid`, `biz.nasid_counter`, `biz.item`, `biz.item_catid`, `biz.item_link`), separate from media pipeline | Protocol jobs, Kevin |
 | `opra` | 2 | OPRA case details (`opra.request`, `opra.production`) | `opra_reader` (Kevin & OPRA job only) |
 | `expired` | 1 | Retired legacy formats kept for future use (`expired.retired_identifier`, e.g. PR #17 PP- IDs, N15) | `myra_owner`, Kevin (read-only) |
 | `sync` | 6 | Devices, HA writer lease, non-overlapping sequence blocks, job queue, change log, applied changes | `id_service`, `id_sync` |
 
-## 4. Tables and how they cover each ID family (all 48 tables)
+## 4. Tables and how they cover each ID family (all 53 tables)
 
-The full SQL is in [[22 Identifier Database Design.sql]] (same folder; open it as a file). It defines **48 tables across 6 schemas** (`ids`: 36, `priv`: 1, `opra`: 2, `biz`: 2, `expired`: 1, `sync`: 6) and requires PostgreSQL 15+ (`NULLS NOT DISTINCT`), `btree_gist`, and `pgcrypto`. It was loaded into a local PostgreSQL 16 test database on the box with no errors [V]. Constraint tests behaved as intended [V]: a second active format for one family was refused; a lowercase location code `K4p2` was refused; `DELETE` on `ids.identifier` and `ids.audit_log` was refused; overlapping sequence blocks were refused; the lookup view found both a current PPID and a legacy alias.
+The full SQL is in [[22 Identifier Database Design.sql]] (same folder; open it as a file). It defines **53 tables across 6 schemas** (`ids`: 37, `priv`: 1, `opra`: 2, `biz`: 6, `expired`: 1, `sync`: 6) and requires PostgreSQL 15+ (`NULLS NOT DISTINCT`), `btree_gist`, and `pgcrypto`. It was loaded into a local PostgreSQL 16 test database on the box with no errors [V]. Constraint tests behaved as intended [V]: a second active format for one family was refused; a lowercase location code `K4p2` was refused; `DELETE` on `ids.identifier` and `ids.audit_log` was refused; overlapping sequence blocks were refused; the lookup view found both a current PPID and a legacy alias.
 
 | ID family / concern | Table(s) | Key columns and rules |
 | --- | --- | --- |
@@ -87,6 +87,7 @@ The full SQL is in [[22 Identifier Database Design.sql]] (same folder; open it a
 | Website PPID (merged) | `ids.website_ppid` | `project`, `loc_code`, `shoot_code`, `role` (`V/S/P/M/B/A/T/E`; `B`=Before, `A`=After), 6-digit `seq` (`1–999999`), `frame_no`/`clip_no`, unified `rendition`, publishing-gate CHECK (`live_on_site`), `UNIQUE NULLS NOT DISTINCT (seq, frame_no, clip_no, rendition)` |
 | Website slots | `ids.site_slot`, `ids.site_slot_assignment` | agreed Uni-style slot ID list mapped to PPID with gallery `position` |
 | TT-ID (pipeline tracking) | `ids.tt_item` | `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}` (20 chars, fixed 5-digit, Decision 1A, ISO 7064 Mod 37,36); `seq_val` (`1..2,599,999`), `seq_letter`, `version_id` FK, `random_part`, `check_char`, `classification`, `mission_set_id`, `family_root_uid`, `parent_tt_uid` DAG, strict `relation_label` (`D###`/`V###`) confirmation CHECK |
+| AIR record | `ids.air_record` | `family` `AIRID`, `seq_val` (`1..6,759,999`), `uuid8`, `check_char`, `segment_letters`, `segment_num`, `location_kind`, `location_ref`, optional `nasid` |
 | Legacy TMP *(deprecated)* | `ids.tmp_id` | retained read-only for legacy crosswalks; not minted for new media in `v1.0.0-rc` |
 | job_id | `ids.job` | `job_id` unique, optional `client_code` FK to `ids.client` |
 | WEBID *(internal-only)* | `ids.webid` | job link; never shown in client deliveries or public website URLs |
@@ -101,7 +102,7 @@ The full SQL is in [[22 Identifier Database Design.sql]] (same folder; open it a
 | Deletion & restore audits | `ids.deletion_audit`, `ids.restore_verification` | immutable gate/override audit (`standard_gate` vs `kevin_override` with 3 warnings ack); V1–V4 restore checks + `object_lock_days` |
 | Review queue | `ids.review_queue` | aligned with Doc 24 (`proposed_*`/`corrected_*`, `decision_reason`, `open`/`approved`/`corrected`/`rejected`/`held`) |
 | Audit log | `ids.audit_log` | append-only, serialized advisory-locked SHA-256 hash chain (`prev_hash`, `row_hash`); no UPDATE/DELETE/TRUNCATE |
-| Business-wide registry | `biz.item`, `biz.item_link` | file type, category, crosswalk rows to `ids.identifier`; no merging |
+| Business-wide registry | `biz.owner`, `biz.catid`, `biz.nasid_counter`, `biz.item`, `biz.item_catid`, `biz.item_link` | file type, category, NAS counters, crosswalk rows to `ids.identifier`; no merging |
 | Expired formats | `expired.retired_identifier` | PR #17 and legacy November IDs (immutable read-only) |
 | Sync & HA orchestration | `sync.device`, `sync.writer_lease`, `sync.sequence_block`, `sync.job_queue`, `sync.change_log`, `sync.applied_change` | `writer_lease` with `fencing_epoch` prevents split-brain; `sequence_block` uses `EXCLUDE USING gist`; `job_queue` idempotent requests |
 | Migrations | `ids.schema_migration` | version, checksum, who applied |
@@ -238,7 +239,7 @@ Myra stays in charge as owner and approver: she reviews exceptions, approves QC 
 *(Resolved Dec 21, 2026 & v0.9.1/v1.0.0-rc:)*
 - **Cloud master:** Neon Postgres (separate database from website tables; nightly dumps to NAS + Backblaze B2 with ≥60–90 day object lock).
 - **PPID issuing for Myra:** Approved — `id_service` may issue merged website PPIDs on Myra's behalf.
-- **TT-ID format, check & issuer:** `TT{L}{NNNN}-{VVV}{RRRRRR}-{C}` (19 chars, ISO 7064 Mod 37,36, opaque 3-char Crockford `VVV`), issued by `id_service`; `D###`/`V###` stored in `ids.tt_item.relation_label` column (not ID suffix) with `parent_tt_uid` branching DAG.
+- **TT-ID format, check & issuer:** `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}` (20 chars, ISO 7064 Mod 37,36, opaque 3-char Crockford `VVV`), issued by `id_service`; `D###`/`V###` stored in `ids.tt_item.relation_label` column (not ID suffix) with `parent_tt_uid` branching DAG.
 - **ID service placement (Decision 2B):** Primary on HP Proxmox VM 102, Standby #1 on Hetzner, Standby #2 on `bamnas`, fenced by `sync.writer_lease` (`fencing_epoch`).
 - **Offline issuing:** Intake/hashes/notes freely; sequential IDs offline only from non-overlapping `sync.sequence_block` ranges; random IDs offline only as `provisional` until cloud confirmation.
 

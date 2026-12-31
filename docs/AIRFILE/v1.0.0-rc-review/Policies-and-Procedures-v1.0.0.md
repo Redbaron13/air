@@ -55,7 +55,8 @@
 - **Routine Scratch Cleanup:** Permitted after verified copy promotion + backup SHA-256 + recent readback (`ids.restore_verification`). *(Intentional hardening: `airfile/deletion.py` enforces **file-by-file** SHA-256 verification, which is stricter than pack-level readback.)*
 - **Break-Glass Override:** Target policy is human **`bamadmin`** interactive session only (never routine login, never HTTP desk, never bots/service accounts), 3 exact warnings acknowledged in order, exact manifest-bound `BREAK-GLASS <manifest_sha256>` confirmation, logged immutably to `ids.deletion_audit`. *(Aligned: `airfile/deletion.py` sets `HUMAN_ADMIN = "bamadmin"`.)*
 
-### SOP-10: P0 Access & Security Hygiene
+### SOP-10: Access & Security Hygiene *(bamnas hardening deferred until project completion)*
+Kevin's Dec 29, 2026 ruling keeps bamnas hardening deferred until the project is complete, consistent with Decision 16. The items below remain the deferred to-do list. They are not a go-live or ingest blocker.
 - 2FA enabled on `bamadmin`, `KevinBaron`, GitHub, Neon, Backblaze B2, and Cloudflare.
 - Shared `rokbot` admin account split into named accounts (`rex`, `rok`).
 - `UGREENlink` hardened (UPnP/WebDAV/FTPS/NFS off unless named job requires); Tailscale preferred for daily admin.

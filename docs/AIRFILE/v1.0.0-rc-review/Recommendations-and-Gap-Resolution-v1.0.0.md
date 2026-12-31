@@ -10,13 +10,13 @@
 
 ## 1. Master Ranked Recommendations Table
 
-### Rank 1 — [P0 SECURITY] Un-deferred NAS / Account / Cloud Hardening Before Any Real Data
-- **Problem / Evidence:** `17 Access and Go-Live Security Gate.md` un-deferred 2FA, secret vaulting, `rokbot` split, and `UGREENlink` hardening ahead of real data/cloud credentials; older `23 Deferred Final Tasks.md` still records the superseded deferral.
-- **Recommended Solution:** Enforce all 8 items in `17` **before** enabling `AIRFILE_MODE=production`, connecting Backblaze B2/R2/Neon credentials, or running live NAS ingest (`2FA` on `bamadmin`/cloud/GitHub, secrets in OS/password vault, `rokbot` split into named operator accounts, `UGREENlink` hardened with UPnP/WebDAV/FTPS/NFS off, `cloud_b_allowed=false` default for sensitive classes).
+### Rank 1 — [P0 SECURITY] bamnas hardening deferred until project completion
+- **Problem / Evidence:** Earlier v0.9.1 text treated 2FA, secret vaulting, `rokbot` split, and `UGREENlink` hardening as un-deferred P0 gates. Kevin's Dec 29, 2026 ruling keeps that bamnas hardening deferred until the project is complete, consistent with Dec 21 Decision 16.
+- **Recommended Solution:** Keep the `17` / `23` checklist as the deferred to-do list. Do not treat bamnas hardening as a go-live or ingest blocker. Keep `cloud_b_allowed=false` default for sensitive classes.
 - **Alternate Option:** Tailscale-only remote access with `UGREENlink` turned **completely off**.
 - **Why Recommended:** Hardening `UGREENlink` keeps your backup out-of-band recovery path alive if Tailscale breaks, while still closing the worst unauthenticated/shared-admin risks.
 - **Overall Impact:** Prevents catastrophic credential leak, unattributed admin edits, and cloud exposure of privileged/OPRA/medical records.
-- **Status:** **Approval Gate / Live Host Required** (cannot be done from repo).
+- **Status:** **Deferred until project completion** (Kevin, Dec 29, 2026). Checklist retained; not a go-live or ingest blocker.
 
 ### Rank 2 — [P0 INFRA] Safe HPE `OAISYS1` Hardware Maintenance Wait → Read-Only Forensic Triage → Proxmox Cutover
 - **Problem / Evidence:** `31 HP Server Diagnostics and Proxmox Cutover Plan.md` confirms Proxmox VE is **not** yet installed on `OAISYS1` *(private LAN management IP redacted from public repo)*, and hardware/firmware prerequisites must complete before diagnostics.
@@ -26,13 +26,13 @@
 - **Overall Impact:** Eliminates accidental data loss and establishes a reliable LAN compute host for Paperless, Ollama (air-gapped sensitive OCR/summaries), and WebODM.
 - **Status:** **Blocked on Hardware Prerequisites / Human Approval** *(private IP redacted from public repo)*.
 
-### Rank 3 — [P0 DATA INTEGRITY] Verify Live Neon PostgreSQL Version & Lock DB Boundary (`48`-table vs `26`-table)
-- **Problem / Evidence:** `22 Identifier Database Design.sql` defines **48 tables across 6 schemas** (`ids`, `priv`, `opra`, `biz`, `expired`, `sync`, requiring PG 15+ for `NULLS NOT DISTINCT`, `btree_gist`, `pgcrypto`), whereas `pipeline/sql/init_schema.sql` defines **26 `public.*` tables** (media analysis). Global env lists `DATABASE_URL_BAM_REGISTRY` (`bam-registry`, hyphen) and `DATABASE_URL_BAM_PIPELINE` (`bam_pipeline`, underscore), while `pipeline/adapters/database.py` only read `NEON_DATABASE_URL`.
+### Rank 3 — [P0 DATA INTEGRITY] Verify Live Neon PostgreSQL Version & Lock DB Boundary (`53`-table vs `26`-table)
+- **Problem / Evidence:** `22 Identifier Database Design.sql` defines **53 tables across 6 schemas** (`ids`, `priv`, `opra`, `biz`, `expired`, `sync`, requiring PG 15+ for `NULLS NOT DISTINCT`, `btree_gist`, `pgcrypto`), whereas `pipeline/sql/init_schema.sql` defines **26 `public.*` tables** (media analysis). Global env lists `DATABASE_URL_BAM_REGISTRY` (`bam-registry`, hyphen) and `DATABASE_URL_BAM_PIPELINE` (`bam_pipeline`, underscore), while `pipeline/adapters/database.py` only read `NEON_DATABASE_URL`.
 - **Recommended Solution:**
   1. Run `SELECT version();` on Neon to verify PG 15+ and extension availability.
-  2. Keep the **48-table Identifier Authority DB** strictly separate (`bam-registry` / `DATABASE_URL_BAM_REGISTRY`) from the **26-table Media Analysis DB** (`bam_pipeline` / `DATABASE_URL_BAM_PIPELINE`) and from the website DB & `paperless_app` DB.
+  2. Keep the **53-table Identifier Authority DB** strictly separate (`bam-registry` / `DATABASE_URL_BAM_REGISTRY`) from the **26-table Media Analysis DB** (`bam_pipeline` / `DATABASE_URL_BAM_PIPELINE`) and from the website DB & `paperless_app` DB.
   3. Update `database.py:resolve_sync_url()` to accept `DATABASE_URL_BAM_PIPELINE` / `DATABASE_URL_BAM_PIPELINE_DEV` while **refusing** fallback to `DATABASE_URL_BAM_REGISTRY`.
-- **Alternate Option:** Merge all 26 + 48 tables into one Postgres DB under separate schemas (`analysis.*`, `ids.*`, etc.).
+- **Alternate Option:** Merge all 26 + 53 tables into one Postgres DB under separate schemas (`analysis.*`, `ids.*`, etc.).
 - **Why Recommended:** Separate databases enforce hard credential isolation — a compromised media-analysis or website token **can never write to `ids.*` counters or read `opra.*`/`priv.place_geo`**.
 - **Overall Impact:** Unblocks Stage 1 DDL deployment without risking cross-service privilege escalation.
 - **Status:** **Partially Applied in This PR** (`pipeline/adapters/database.py` + unit test added); live `SELECT version();` & Neon staging DDL remain **Approval Gate**.
@@ -74,10 +74,10 @@
 - **Overall Impact:** Eliminates the NAS-only SMB bottleneck without risking split-brain counters.
 - **Status:** **Decision 2B Locked (LAN-first: HP Proxmox VM 102 PRIMARY → Hetzner Standby #1 → `bamnas` Standby #2)**; Stage 2 build pending.
 
-### Rank 8 — [P1 SPEC GAP] `TT-ID` Post-`259,999` Rollover & ASCII Sort Anomaly
-- **Problem / Evidence:** `02` §3.23 warns at `>=80%` (`208,000`) and specifies rolling to `TT{L}{NNNNN}`, but our sandbox test proved **all three naive candidates** (`TTA00001` 20-char, `TT2A00001` 21-char, `TT260000` 20-char) sort **before** `TTZ9999-...` under ASCII string sorting!
-- **Recommended Solution:** Adopt fixed **5-digit `TT{L}{NNNNN}`** (`2,599,999` cap) **before issuing real ID #1** — costs 1 extra character and eliminates rollover code forever! *(If keeping 19-char `TT{L}{NNNN}`, sort exclusively by `ids.tt_item.seq_val` in SQL/UI and restart rollover at `TTA00001`.)*
-- **Alternate Option:** Keep 19-char `TT{L}{NNNN}` up to `259,999` and trigger manual rollover at 80% warning.
+### Rank 8 — [P1 SPEC GAP] `TT-ID` fixed 5-digit format (Decision 1A)
+- **Problem / Evidence:** A 4-digit `TT{L}{NNNN}` sequence hits `259,999` and a later 20-char rollover would sort before leftover 19-char IDs under ASCII.
+- **Recommended Solution:** Use locked Decision 1A fixed **5-digit `TT{L}{NNNNN}`** (20 chars, `2,599,999` cap, zero rollover) before issuing real ID #1.
+- **Alternate Option:** Keep a 4-digit sequence and sort only by `ids.tt_item.seq_val`. Decision 1A rejected that in favor of fixed 5-digit IDs.
 - **Why Recommended:** Zero rollover complexity means zero chance of broken sort/lookup during peak season.
 - **Overall Impact:** Prevents broken lexicographic sorting when asset #260,000 arrives.
 - **Status:** **Implemented in PR #20 (Decision 1A)** — fixed 5-digit `TT{L}{NNNNN}` (20 chars, `2,599,999` cap) in `airfile/v1_ids.py` & `22.sql`.
@@ -170,7 +170,7 @@
 | :--- | :--- | :--- | :--- |
 | **T0 (Done)** | Pure-stdlib synthetic sandboxes | `35` tests (`air-id-issuer-sandbox`) + `14` tests (`air-intake-preservation-sandbox`) = **`49/49 OK`** | All invariants, faults, concurrency & backup/restore verified offline. |
 | **T1 (This PR)** | CI hardening (`airfile.yml`) | Add `media-review/tests` + `AIRFILE_CHECK_ALGO=iso7064_mod37_36 python -m unittest airfile.test_v1_ids -v` + N15 export regression test | Green GitHub Actions run on PR. |
-| **T2 (Next PR)** | Postgres 16 CI + `id_service` | Add `postgres:16` service container in CI; load `22.sql` (48 tables); verify RBAC (`id_reader` denied `priv.place_geo` & `opra.*`), GiST overlap, triggers, `fencing_epoch` split-brain | 100% SQL + HTTP API integration suite green. |
+| **T2 (Next PR)** | Postgres 16 CI + `id_service` | Add `postgres:16` service container in CI; load `22.sql` (53 tables); verify RBAC (`id_reader` denied `priv.place_geo` & `opra.*`), GiST overlap, triggers, `fencing_epoch` split-brain | 100% SQL + HTTP API integration suite green. |
 | **T3 (Staging)** | Live Paperless + Hardware Bench | Canon DR-C225 Code-39 `ASN` V01/V02 scan; `.docx`/`.xlsx`/`.eml`/`.msg` + `.csv` via Tika/Gotenberg; `document_exporter`→`importer`; real DJI SD card speed benchmark | Signed Gate 1 site-evidence report. |
 | **T4 (HA & DR)** | Failover & Backup Restore | Kill `id_service` primary → standby promotes cleanly; offline SQLite block mint → idempotent replay; B2 ≥60–90d object lock + V3 `restic check --read-data-subset=5%` + V4 off-box drill | Pass logged to `ids.restore_verification` (≤35-day timer active). |
 | **T5 (Cutover)** | Production Readiness | `cutover_inventory`, pinned UUID, separate operator/restore secrets, P0 security checklist (`17`) 8/8 passed | Explicit Kevin sign-off → `AIRFILE_MODE=production`. |

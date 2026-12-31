@@ -71,7 +71,7 @@ Build a lightweight **Lightroom Classic Publish Service** (Lua SDK plugin or pos
     {
       "output_filename": "REHP_DJI_0001-Hero16x9.tif",
       "output_sha256": "<64-hex>",
-      "parent_tt_id": "TTA0001-H4C7E3S3E-Q",
+      "parent_tt_id": "TTA00001-H4C7E3S3E-B",
       "parent_sha256": "<64-hex>",
       "is_virtual_copy": true,
       "virtual_copy_name": "Web Hero 16x9",

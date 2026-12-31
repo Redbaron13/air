@@ -44,4 +44,4 @@ Canon DR-C225 label contrast trial, real DJI SD card benchmark, NAS UGOS reboot 
 
 ## Before the first real ID
 
-Cody's go-live security gate (P0 hardening un-deferred: 2FA, vaulting, `rokbot` split, `UGREENlink` hardened) must pass. See [[17 Access and Go-Live Security Gate]].
+bamnas hardening (2FA, vaulting, `rokbot` split, `UGREENlink`) stays deferred until the project is complete and is not a go-live or ingest blocker. The checklist remains in [[17 Access and Go-Live Security Gate]].

@@ -57,9 +57,9 @@ AIRFILE is Kevin's name for the whole file system on bamnas plus every script, j
 ## What is not settled
 
 - All 21 section 13 decisions and N1–N16 were answered by Kevin on Dec 21, 2026 (see [[13 Open Decisions]] and [[14 Decision Log]]).
-- Website PPID format, `TT-ID` format (`TT{L}{NNNN}-{VVV}{RRRRRR}-{C}`, 19 chars, ISO 7064 Mod 37,36), `CLIENT5`, staged `D001`/`V001` registry labels, and the retired `expired` schema for PR #17 `PP-` IDs (including `PP-DOC-...`) are settled in v1.0.0-rc.
+- Website PPID format, `TT-ID` format (`TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}`, 20 chars, ISO 7064 Mod 37,36), `CLIENT5`, staged `D001`/`V001` registry labels, and the retired `expired` schema for PR #17 `PP-` IDs (including `PP-DOC-...`) are settled in v1.0.0-rc.
 - Retention owner is roK, with 8 approvers required for permanent archival destruction (Kevin override after warnings). Rose drafts the retention register; nothing is disposed of until it exists. See [[07 Disposition and Retention]].
-- Production cutover & live-host checks remain pending (`SELECT version();` on Neon PostgreSQL, Paperless-ngx live version on `bamnas`, P0 security hardening un-deferred). `AIRFILE_MODE` is still `pilot`.
+- Production cutover & live-host checks remain pending (`SELECT version();` on Neon PostgreSQL, Paperless-ngx live version on `bamnas`). bamnas hardening stays deferred until the project is complete (Kevin, Dec 29, 2026). `AIRFILE_MODE` is still `pilot`.
 
 ## Two levels: protocol and BAM media pipeline (Kevin, Dec 21, 1:11 AM ET) [K]
 
@@ -73,4 +73,4 @@ The BAM record management protocol is the larger manager. The BAM media pipeline
 | Code | Repo `main` at `b69c88f` (PR #17 merge, Dec 18, 6:55 PM ET). Local pilot only. [V from GitHub commit list] |
 | NAS | Unchanged by this design. |
 | Retention | Owner (roK) & 8 approvers named; retention register draft pending (Rose). |
-| Go-live security gate | Not passed; P0 hardening un-deferred (2FA, vaulting, `rokbot` split, `UGREENlink` hardened). See [[17 Access and Go-Live Security Gate]]. |
+| Go-live security gate | bamnas hardening (2FA, vaulting, `rokbot` split, `UGREENlink`) stays deferred until the project is complete. Checklist remains in [[17 Access and Go-Live Security Gate]] and [[23 Deferred Final Tasks]]. |

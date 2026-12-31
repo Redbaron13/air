@@ -15,14 +15,14 @@ Back to [[00 Start Here]]. See [[28 v0.9.1 Revision Rationale and Change Summary
 > [!IMPORTANT]
 > **v0.9.1 Authoritative Revisions Over v0.9 (See [[28 v0.9.1 Revision Rationale and Change Summary]]):**
 > 1. **Check Algorithm:** Upgraded from `CRC-32 mod 26/36` to **ISO 7064 Mod 37,36** (pure `0-9A-Z`, 100% single-char error detection, ~99.8% adjacent transposition detection, 1 draw).
-> 2. **`TT-ID` Revised:** `TT{L}{NNNN}-{VVV}{RRRRRR}-{C}` (19 chars; `L` before `NNNN` for natural sort; neighbor opposite-type rule dropped; `VVV` opaque 3-char Crockford decoupled from SemVer; verified examples: `TTA0001-H4C7E3S3E-Q`, `TTA0002-H4CF5KZNW-N`).
+> 2. **`TT-ID` Revised (Decision 1A):** `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}` (20 chars; fixed 5-digit; `L` before `NNNNN` for natural sort; neighbor opposite-type rule dropped; `VVV` opaque 3-char Crockford decoupled from SemVer; `2,599,999` cap; zero rollover; verified examples: `TTA00001-H4C7E3S3E-B`, `TTA00002-H4CF5KZNW-V`).
 > 3. **`TMP` Deprecated:** Retained read-only for legacy crosswalks; new media uses **`TT-ID`** as its single pre-master tracking ID (no 5–600 batch stall or Windows case collisions).
 > 4. **`WEBID` Internal-Only:** Never shown in client deliveries *or* public website URLs (`PPID` serves the public site). Verified ISO 7064 example: `W-7KQ2M9XD-T`.
 > 5. **Website `PPID`:** Global `SEQ` raised from 4 to **6 digits** (`000001–999999`); `ROLE` `B/A` clarified as `B` (Before), `A` (After); `shoot_id` corrected to **1-hour slots × 4** (max 4 visits/hr) with `capture_utc`/`tz_offset_min` in `ids.shoot`; rendition suffixes unified to `_<N>w`/`_<N>p`/`_thumb`/`_proof`; precursor-PPID `content_state = 'precursor_stub'` prevents poisoning S2!
 > 6. **Client Delivery ID:** Confirmed `{CLIENT5}-[{JOB}-]{DELIV4}[-S{NN}]_{SEQ}.{ext}`, `DELIV4` unique per client, **5-digit `{SEQ}` pad always**.
 > 7. **SQL Schema v0.9.1:** All 8 v0.8 bugs fixed + real `GRANT`/`REVOKE` roles + `sync.writer_lease` (`fencing_epoch`) + `ids.sidecar` + `priv.place_geo` + `opra.*` + `ids.deletion_audit` + `ids.restore_verification` ([[22 Identifier Database Design.sql]]).
 > 8. **Lightroom & Creative Software:** Integrated via [[27 Lightroom Classic and Creative Software Integration]] (preserve real `G_OriginalMedia` layout, read-only SMB, auto-XMP off, versioned `ids.sidecar`, Virtual Copy DAG, Publish Service JSON manifest, DJI `.SRT`/`.LRF`/`.THM`, NLE/LUT routing, photogrammetry Mission Sets).
-> 9. **Security & Backups Un-Deferred:** 2FA, secret vaulting, `rokbot` split, scoped `paperless/staging/kevin-drop/`, `cloud_b_allowed = false` default on sensitive classes, and Disaster B **≥60–90 day object lock** are **mandatory P0 gates before real data or live cloud credentials**.
+> 9. **Backups locked; bamnas hardening deferred:** `cloud_b_allowed = false` default on sensitive classes and Disaster B **≥60–90 day object lock** stay in force. bamnas hardening (2FA, secret vaulting, `rokbot` split, `UGREENlink`) stays **deferred until the project is complete** (Kevin, Dec 29, 2026). Scoped `paperless/staging/kevin-drop/` is unchanged.
 **Prepared by:** roK, Monday, Dec 21, 2026 (ET), at Kevin's 2:54 PM ET request: "give me the revised airfile that is going to be used as the bam-media-pipeline with all the specs for the pipeline in the obsidian vault".
 **Scope:** design only. No IDs were minted. Nothing was changed on bamnas, in any repo, in Neon, Supabase or R2, or in Myra's registries. Nothing was sent to any bot or person.
 
@@ -55,7 +55,7 @@ BAM record management protocol (the larger manager)
 |     the role Kevin said PR #17 was meant for
 |
 +-- BAM media pipeline (this specification)
-      website PPIDs (PP-, 6-digit SEQ), TT-IDs (TT{L}{NNNN}-{VVV}{RRRRRR}-{C}),
+      website PPIDs (PP-, 6-digit SEQ), TT-IDs (TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}),
       AIRFILE media IDs (WEBID [internal-only], derivatives, IVID), client delivery IDs (CLIENT5 prefix);
       TMP deprecated for new media (retained read-only for legacy crosswalks)
 ```
@@ -74,7 +74,7 @@ Rules between the two levels [R, drawn from Kevin's statement]:
 | PPI v1.3 (Dec 9) | PPID layout, roles, global sequence, QC gate, originals stay in place | `L001`/`YYMMDD` replaced by Dec 11 codes [K, 1:11 AM]; **v0.9.1/v1.0.0-rc:** `SEQ` expanded to **6 digits** (`000001–999999`), `B`/`A` = Before/After, `shoot_id` = **1-hour slots × 4**, unified `_1920w` renditions |
 | Dec 11 decisions (PR #16) | location_id, shoot_id, deletion gate and break-glass, media-review rules | Location codes uppercase inside PPIDs [K, 1:33 AM]; digit-first form `4K2P` [K, 10:21 AM] (note `#Aa#` matched `4Kp2`, see §18) |
 | PR #17 (Dec 18) | Identifier registry idea, now for the business-wide registry | PR #17 `PP-` IDs retired to read-only `expired` schema; `mint-ppid` repurposed/retired into `id_service` |
-| Vault v0.5 to v0.9.2 | All merged decisions & audit fixes | `TT-ID` finalized as `TT{L}{NNNN}-{VVV}{RRRRRR}-{C}` (19 chars, ISO 7064 Mod 37,36, opaque `VVV`); `CLIENT5` confirmed with 5-digit `SEQ` pad; P0 security un-deferred |
+| Vault v0.5 to v0.9.2 | All merged decisions & audit fixes | `TT-ID` finalized as `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}` (20 chars, ISO 7064 Mod 37,36, opaque `VVV`); `CLIENT5` confirmed with 5-digit `SEQ` pad; bamnas hardening deferred until project completion |
 
 ## 2. Kevin's decisions built into this revision
 
@@ -90,10 +90,10 @@ Rules between the two levels [R, drawn from Kevin's statement]:
 | 9:57 AM | Client delivery: 30-day link, client ID not WEBID, random 4 plus sequence marked by `_`, optional job code 6 to 10 characters, set ID for multiple sets | [K] |
 | 10:21 AM | Follow-up items: AIRFILE ID set approved; TMP does not rename files; client code added at intake; TT-IDs issued by the automated ID service, Myra monitors and modifies; ID service may issue PPIDs for Myra; Neon; offline rules; Hetzner primary, bamnas standby; and the rest listed in section 3 | [K] |
 | 12:55 PM | Pipeline version is a random unique 3-char ID in `ids.pipeline_version` *(SemVer-coupled middle/patch rule superseded in v0.9.1/v1.0.0-rc by opaque Crockford32)* | [K, refined] |
-| 12:59 PM | Sequence: each letter covers 10,000 numbers, A through Z (`259,999` cap) | [K] |
+| 12:59 PM | Sequence: each letter covers 10,000 numbers, A through Z (`259,999` cap) *(superseded by Decision 1A fixed 5-digit `2,599,999` cap)* | [K] |
 | 1:04 PM | Hyphen after `TT` omitted | [K] |
-| 1:12 PM | Random part is 6 chars *(length revised to **19 chars** in v0.9.1/v1.0.0-rc when trailing `-C` check added: `TT{L}{NNNN}-{VVV}{RRRRRR}-{C}`)* | [K, refined] |
-| v0.9.1–v1.0.0-rc | Engineering alignment: ISO 7064 Mod 37,36; `TMP` deprecated; `PPID` 6-digit `SEQ` + 1-hr slots; `CLIENT5` + 5-digit pad; 48-table SQL DDL; Lightroom sidecars; `cloud_b_allowed = false` default + ≥60–90d B2 object lock; P0 security un-deferred | [v1.0.0-rc] |
+| 1:12 PM | Random part is 6 chars *(length revised to **20 chars** in v1.0.0-rc Decision 1A with fixed 5-digit sequence and trailing `-C` check: `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}`)* | [K, refined] |
+| v0.9.1–v1.0.0-rc | Engineering alignment: ISO 7064 Mod 37,36; `TMP` deprecated; `PPID` 6-digit `SEQ` + 1-hr slots; `CLIENT5` + 5-digit pad; 53-table SQL DDL; Lightroom sidecars; `cloud_b_allowed = false` default + ≥60–90d B2 object lock; bamnas hardening deferred until project completion | [v1.0.0-rc] |
 
 ## 3. Pipeline stages, intake through archive
 
@@ -105,7 +105,7 @@ Stages follow Myra's media pipeline S0 to S10 ([[04 Media and BAM Pipeline]]), w
 | 1 | S0 Source survey | Path, size, mtime, count. No copy | None | Design |
 | 2 | S1 Copy to inbox | Copy to `N_MediaPipeliNe/01-inbox/{source}/{run_id}/`. Source untouched | IntakeTag (UUIDv7) per arrival | [K, ID set approved 10:21 AM] |
 | 3 | S2 Hash and exact-duplicate check | SHA-256 of the bytes | content_id; exact copy recorded as another copy, no sequence number used | [K] |
-| 4 | Pipeline tracking (replaces active TMP) | Every media item run through the pipeline gets a **TT-ID** on its first run; an item already run keeps its TT-ID. No 5–600 batch stall | TT-ID (`TT{L}{NNNN}-{VVV}{RRRRRR}-{C}`). Original keeps camera name | [K, v1.0.0-rc] |
+| 4 | Pipeline tracking (replaces active TMP) | Every media item run through the pipeline gets a **TT-ID** on its first run; an item already run keeps its TT-ID. No 5–600 batch stall | TT-ID (`TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}`). Original keeps camera name | [K, v1.0.0-rc] |
 | 5 | S3 Metadata & sidecars | EXIF/SRT extraction; sidecars (`.xmp`, `.srt`, `.lrf`, `.thm`, `.aae`, `.cube`) registered in `ids.sidecar`; 0-byte files quarantined (`content_state='quarantined'`); photogrammetry grouped via `mission_set_id` | `ids.sidecar` row (`TMP` deprecated for new media) | [v1.0.0-rc] |
 | 6 | S4 Similarity check | Near-duplicate candidates. Nothing auto-skipped | Possible relative flagged, not labeled | [K, 9:29 AM] |
 | 7 | S5 Review | Side by side / Lightroom triage (`P`/`X`, color labels): skip and link, reprocess, separate asset, hold. Compiled IDs only after review | Review result; D001/V001 once confirmed (auto-confirmed from LR Publish manifest) | [K, 9:41 AM; v1.0.0-rc] |
@@ -129,7 +129,7 @@ Website PPIDs may be issued before the pipeline runs, so the website can launch 
 | --- | --- | --- | --- | --- |
 | IntakeTag | UUIDv7 | `01a23808-f1c0-73c1-9e47-b2d05f86a1e4` | `id_service` (`bamid`) | 36 |
 | content_id | SHA-256, 64 hex | SHA-256 value | `bamid hash` | 64 |
-| TT-ID | `TT{L}{NNNN}-{VVV}{RRRRRR}-{C}` | `TTA0001-H4C7E3S3E-Q` / `TTA0002-H4CF5KZNW-N` | Automated `id_service` | 19 |
+| TT-ID | `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}` | `TTA00001-H4C7E3S3E-B` / `TTA00002-H4CF5KZNW-V` | Automated `id_service` | 20 |
 | TMP *(deprecated)* | `TMP-{batch}-{pos}-{YYMDD}-{LLDL}-{seq with check}` | `TMP-A0001-AA-26N18-KQ7P-0N0001N` *(legacy read-only)* | *Deprecated — not minted for new media* | 31 |
 | WEBID *(internal-only)* | `W-XXXXXXXX-C` | `W-7KQ2M9XD-T` | `id_service` (`bamid`) | 12 |
 | Derivative | `<WEBID>_<rendition>.<ext>` | `W-7KQ2M9XD-T_1920w.webp` | Render job | varies |
@@ -157,41 +157,41 @@ Lengths count hyphens and exclude file extensions [V, counted by roK]. The AIRFI
 **Final format (`v0.9.1 / v1.0.0-rc`):**
 
 ```
-TT  L  NNNN  -  VVV  RRRRRR  -  C
+TT  L  NNNNN  -  VVV  RRRRRR  -  C
 ```
 
 | Position | Part | Rule |
 | --- | --- | --- |
 | 1 to 2 | `TT` | Prefix. No hyphen after `TT` [K, 1:04 PM] |
-| 3 | `L` | Sequence letter (`A`–`Z`, all 26 letters, strict no-folding parser), placed **before `NNNN` for natural sort** |
-| 4 to 7 | `NNNN` | 4 digits of the sequence |
-| 8 | `-` | Hyphen separating sequence from version/random tail |
-| 9 to 11 | `VVV` | Opaque 3-char Crockford pipeline version ID (section 4.4) |
-| 12 to 17 | `RRRRRR` | 6 random Crockford characters |
-| 18 | `-` | Hyphen separating check character (consistent with all other IDs) |
-| 19 | `C` | **ISO 7064 Mod 37,36** check character (`0–9A–Z`, 1 draw; opposite-type neighbor rule dropped) |
+| 3 | `L` | Sequence letter (`A`–`Z`, all 26 letters, strict no-folding parser), placed **before `NNNNN` for natural sort** |
+| 4 to 8 | `NNNNN` | 5 digits of the sequence (`TTA00000` reserved) |
+| 9 | `-` | Hyphen separating sequence from version/random tail |
+| 10 to 12 | `VVV` | Opaque 3-char Crockford pipeline version ID (section 4.4) |
+| 13 to 18 | `RRRRRR` | 6 random Crockford characters |
+| 19 | `-` | Hyphen separating check character (consistent with all other IDs) |
+| 20 | `C` | **ISO 7064 Mod 37,36** check character (`0–9A–Z`, 1 draw; opposite-type neighbor rule dropped) |
 
-Total: **19 characters**.
+Total: **20 characters**.
 
 **Verified ISO 7064 Mod 37,36 examples [V, computed]:**
-- `TTA0001-H4C7E3S3E-Q`
-- `TTA0002-H4CF5KZNW-N`
+- `TTA00001-H4C7E3S3E-B`
+- `TTA00002-H4CF5KZNW-V`
 
-**Sequence [K, 12:59 PM; `L` moved before `NNNN` in v0.9.1/v1.0.0-rc]:** each letter covers 10,000 numbers.
+**Sequence [Decision 1A]:** each letter covers 100,000 numbers. Fixed 5-digit, zero rollover.
 
 | Letter | Range | First | Last |
 | --- | --- | --- | --- |
-| A | 1 to 9,999 | `A0001` | `A9999` |
-| B | 10,000 to 19,999 | `B0000` | `B9999` |
-| C | 20,000 to 29,999 | `C0000` | `C9999` |
+| A | 1 to 99,999 | `A00001` | `A99999` |
+| B | 100,000 to 199,999 | `B00000` | `B99999` |
+| C | 200,000 to 299,999 | `C00000` | `C99999` |
 | ... | ... | ... | ... |
-| Z | 250,000 to 259,999 | `Z0000` | `Z9999` |
+| Z | 2,500,000 to 2,599,999 | `Z00000` | `Z99999` |
 
-- Value = letter index (A = 0) times 10,000 plus the 4 digits.
-- Capacity through `Z9999`: **259,999** (`A0000` is unused). At 80% warning (`ids.counter.warn_at_pct`), roll over to `TT{L}{NNNNN}` (2.6M capacity) via `ids.id_format` `v2.0.0`.
+- Value = letter index (A = 0) times 100,000 plus the 5 digits.
+- Capacity through `Z99999`: **2,599,999** (`TTA00000` is reserved). No rollover.
 - All 26 letters `A..Z` are used for the sequence counter with a strict **no-folding parser** (never auto-fold `I/L/O/U` in position 3).
 
-**Why 6 random characters [K, 1:12 PM]:** Six Crockford characters give 32^6 = 1,073,741,824 combinations [V] while keeping total length at 19 characters (distinct from `ARC` 16, `IVID` 17, `PPID` 25–27).
+**Why 6 random characters [K, 1:12 PM]:** Six Crockford characters give 32^6 = 1,073,741,824 combinations [V] while keeping total length at 20 characters (distinct from `ARC` 16, `IVID` 17, `PPID` 25–27).
 
 **Issued by [K, 10:21 AM]:** the automated `id_service`. Myra monitors it and modifies it if necessary.
 
@@ -219,7 +219,7 @@ Illustrative version table:
 ### 4.5 TMP, media processing ID *(DEPRECATED for new media in v0.9.1/v1.0.0-rc)*
 
 - **Status:** Deprecated for new media; **retained read-only in `ids.tmp_id` and `expired.retired_identifier` for legacy crosswalks only**.
-- **Replacement:** **`TT-ID` (`TT{L}{NNNN}-{VVV}{RRRRRR}-{C}`)** is the single pre-master tracking ID for all new media (eliminates the 5–600 batch stall and Windows case collisions from `A0001` vs `a0001`).
+- **Replacement:** **`TT-ID` (`TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}`)** is the single pre-master tracking ID for all new media (eliminates the 5–600 batch stall and Windows case collisions from `A0001` vs `a0001`).
 - Originals keep their camera names [K, 10:21 AM].
 - Legacy format reference: `TMP-{batch}-{pos}-{YYMDD}-{LLDL}-{seq with check}` (e.g., `TMP-A0001-AA-26N18-KQ7P-0N0001N`).
 - November per-arrival IDs: crosswalk kept in `expired.retired_identifier`; re-issue only active web/client assets under `TT-ID` / `PPID`.
@@ -331,7 +331,7 @@ G_OriginalMedia/                 vol2, write-once, photos and videos only (read-
   YYYY/
     YY-MM/
       YY-MM-DD/                  preserve real layout; verify via read-only bamnas + .lrcat audit
-  _admin/registry/
+  admin/registry/
 M_Medialibrary/                  vol2
   current/<job_id>/
     projects/                    NLE / design projects (.drp, .prproj, .psd)
@@ -375,23 +375,23 @@ M_Medialibrary/                  vol2
 - Local copy: SQLite on each device, which works offline and pushes changes when the internet returns.
 - Offline devices record intake, hashes and notes freely. Sequential IDs offline only from reserved number blocks. Random IDs offline only as provisional until the cloud confirms them.
 
-### 9.2 Schemas ([[22 Identifier Database Design]], 6 schemas / 48 tables)
+### 9.2 Schemas ([[22 Identifier Database Design]], 6 schemas / 53 tables)
 
 | Schema | Tables | Holds |
 | --- | --- | --- |
-| `ids` | 36 | Core tables, pipeline IDs, website PPIDs, TT-IDs, sidecars, clients, records, archives, deletion/restore audits, audit log |
+| `ids` | 37 | Core tables, pipeline IDs, website PPIDs, TT-IDs, AIR records, sidecars, clients, records, archives, deletion/restore audits, audit log |
 | `priv` | 1 | Restricted private street addresses & GPS (`priv.place_geo`); never granted to `id_reader` |
 | `opra` | 2 | OPRA cases (`opra.request`, `opra.production`); `opra_reader` only |
-| `biz` | 2 | Business-wide registry (`biz.item`, `biz.item_link`), separate from media pipeline |
+| `biz` | 6 | Business-wide registry (`biz.owner`, `biz.catid`, `biz.nasid_counter`, `biz.item`, `biz.item_catid`, `biz.item_link`), separate from media pipeline |
 | `expired` | 1 | Retired formats (`expired.retired_identifier`, incl. PR #17 PP- IDs & legacy November IDs) |
 | `sync` | 6 | Devices, HA writer lease (`fencing_epoch`), non-overlapping sequence blocks, job queue, change log, applied changes |
 
-### 9.3 Complete Table Inventory (matches [[22 Identifier Database Design.sql]] — 48 tables)
+### 9.3 Complete Table Inventory (matches [[22 Identifier Database Design.sql]] — 53 tables)
 
-- **`ids` (36 tables):** `id_format`, `pipeline_version`, `counter`, `content` (`bytes > 0` + `content_state`), `intake`, `file_location`, `identifier` (`sensitivity`, `cloud_b_allowed`, `environment`), `alias` (single active target), `link`, `sidecar`, `project_code`, `place`, `shoot` (`capture_utc`, `tz_offset_min`), `website_ppid` (6-digit `seq`, `NULLS NOT DISTINCT`, publishing-gate CHECK), `site_slot`, `site_slot_assignment`, `tt_item` (`TT{L}{NNNN}-{VVV}{RRRRRR}-{C}`, `parent_tt_uid` DAG, `relation_label`), `tmp_id` *(legacy read-only)*, `job`, `webid`, `derivative`, `ivid`, `client` (`CLIENT5`), `delivery_set`, `client_delivery` (5-digit `seq`, `DELIV4` unique per client), `asn_reservation`, `document`, `document_version` (`sha256` + `pdfa_sha256` + 18-status enum), `archive`, `archive_member`, `checkout`, `deletion_audit`, `restore_verification`, `review_queue`, `audit_log` (advisory-locked SHA-256 hash chain), `schema_migration`.
+- **`ids` (37 tables):** `id_format`, `pipeline_version`, `counter`, `content` (`bytes > 0` + `content_state`), `intake`, `file_location`, `identifier` (`sensitivity`, `cloud_b_allowed`, `environment`), `alias` (single active target), `link`, `sidecar`, `project_code`, `place`, `shoot` (`capture_utc`, `tz_offset_min`), `website_ppid` (6-digit `seq`, `NULLS NOT DISTINCT`, publishing-gate CHECK), `site_slot`, `site_slot_assignment`, `tt_item` (`TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}`, `parent_tt_uid` DAG, `relation_label`), `air_record`, `tmp_id` *(legacy read-only)*, `job`, `webid`, `derivative`, `ivid`, `client` (`CLIENT5`), `delivery_set`, `client_delivery` (5-digit `seq`, `DELIV4` unique per client), `asn_reservation`, `document`, `document_version` (`sha256` + `pdfa_sha256` + 18-status enum), `archive`, `archive_member`, `checkout`, `deletion_audit`, `restore_verification`, `review_queue`, `audit_log` (advisory-locked SHA-256 hash chain), `schema_migration`.
 - **`priv` (1 table):** `place_geo`.
 - **`opra` (2 tables):** `request`, `production`.
-- **`biz` (2 tables):** `item`, `item_link`.
+- **`biz` (6 tables):** `owner`, `catid`, `nasid_counter`, `item`, `item_catid`, `item_link`.
 - **`expired` (1 table):** `retired_identifier`.
 - **`sync` (6 tables):** `device`, `writer_lease` (`fencing_epoch`), `sequence_block` (`EXCLUDE USING gist`), `job_queue`, `change_log`, `applied_change`.
 
@@ -433,8 +433,8 @@ All check-protected identifier families (`TT-ID`, `WEBID`, `DOCID`, `ORQ`, `OPR`
 - **No opposite-type neighbor rule** (dropped in v0.9.1).
 
 **Verified ISO 7064 Mod 37,36 examples [V, computed]:**
-- `TTA0001-H4C7E3S3E-Q`
-- `TTA0002-H4CF5KZNW-N`
+- `TTA00001-H4C7E3S3E-B`
+- `TTA00002-H4CF5KZNW-V`
 - `W-7KQ2M9XD-T`
 - `DOC-0000001-A`
 - `ARC-2026-00001-Z`
@@ -467,16 +467,16 @@ All check-protected identifier families (`TT-ID`, `WEBID`, `DOCID`, `ORQ`, `OPR`
 - Media-review catalog: owned by Myra; other bots read and append only.
 - OPRA isolated in `opra.request` / `opra.production` (`opra_reader` only); `svc-rose` stays on `R_OPRA` [K, 9:06 AM]. Private street addresses & GPS isolated in `priv.place_geo` (never granted to `id_reader`).
 - **Paperless drop path:** scoped **`paperless/staging/kevin-drop/`** (never raw `consume/`). Keep Kevin's write access; limit all other users and service accounts strictly to job scope [K, 10:21 AM; v0.9.2/v1.0.0-rc].
-- **Security hardening un-deferred:** 2FA, secret vaulting, `rokbot` split, `paperless/staging/kevin-drop/` scoping, and hardened `UGREENlink` are **mandatory P0 gates before real data or live cloud credentials** ([[17 Access and Go-Live Security Gate]]; [[23 Deferred Final Tasks]] is superseded).
+- **bamnas hardening deferred until project completion:** 2FA, secret vaulting, `rokbot` split, and `UGREENlink` hardening stay deferred until the project is complete (Kevin, Dec 29, 2026). The checklist remains in [[17 Access and Go-Live Security Gate]] and [[23 Deferred Final Tasks]]. Scoped `paperless/staging/kevin-drop/` is unchanged.
 
 ## 16. Go-live gates (`v1.0.0-rc`)
 
 Before any real NAS data, live cloud credentials, or real ID minting:
 1. Kevin reviews and signs off on **`v1.0.0-rc`** (incl. [[28 v0.9.1 Revision Rationale and Change Summary]]).
-2. **All 8** Go-live security gate items pass ([[17 Access and Go-Live Security Gate]] — items 1–4 updated & un-deferred; [[23 Deferred Final Tasks]] superseded).
+2. Go-live security gate items that are not bamnas hardening still apply. bamnas hardening items in [[17 Access and Go-Live Security Gate]] and F1 in [[23 Deferred Final Tasks]] stay deferred until the project is complete.
 3. Repo production gates: `AIRFILE_MODE` out of pilot, pinned issuer (`id_service` sole writer), independent ledger, separate operator and restore secrets.
 4. Read-only `bamnas` `G_OriginalMedia` + macOS `.lrcat` audit & Gate 1 inventory run completed and signed.
-5. Identifier database (48 tables, 6 schemas) applied on verified Neon PostgreSQL 15+ server + offline SQLite contract + nightly dumps + **≥60–90 day B2 object lock** + V3 restore test passed.
+5. Identifier database (53 tables, 6 schemas) applied on verified Neon PostgreSQL 15+ server + offline SQLite contract + nightly dumps + **≥60–90 day B2 object lock** + V3 restore test passed.
 6. ID service running on Hetzner with `bamnas` standby tested for failover (`sync.writer_lease` fencing epoch) using isolated training DB/branch.
 7. `mint-ppid` updated/retired into `id_service`, `RULES.md` updated, and Doc `24` sent to Myra.
 
@@ -488,10 +488,10 @@ Before any real NAS data, live cloud credentials, or real ID minting:
 | 2 | ASN on V01 | **Resolved [v0.9.1]** | Paperless ASN sits on `V01` only; `V01` never deleted |
 | 3 | TT-ID check algorithm | **Resolved [v0.9.1]** | **ISO 7064 Mod 37,36** (pure `0-9A-Z`, 100% single-char catch); neighbor rule dropped |
 | 4 | Pipeline version ID alphabet | **Resolved [v0.9.1]** | Uppercase Crockford32, opaque 3-char ID decoupled from SemVer (`32,768` cap) |
-| 5 | Sequence letters `I, L, O, U` | **Resolved [v0.9.1]** | `L` moved before `NNNN` (`TT{L}{NNNN}`); all 26 `A..Z`, strict no-folding parser |
-| 6 | After `Z9999` (259,999 limit) | **Resolved [v0.9.1]** | Rollover to `TT{L}{NNNNN}` (2.6M) via `id_format` v2.0.0 at 80% warning |
+| 5 | Sequence letters `I, L, O, U` | **Resolved [v0.9.1]** | `L` moved before `NNNNN` (`TT{L}{NNNNN}`); all 26 `A..Z`, strict no-folding parser |
+| 6 | After `Z99999` (2,599,999 limit) | **Resolved [Decision 1A]** | Fixed 5-digit `TT{L}{NNNNN}`, zero rollover |
 | 7 | Training marker for TT-IDs & PPIDs | **Resolved [v0.9.1]** | Separate Neon branch/DB + `environment` column (`prod`/`training`/`test`) |
-| 8 | Hyphen placement reading | **Resolved [v0.9.1]** | `TT{L}{NNNN}-{VVV}{RRRRRR}-{C}` (check appended consistently like all other IDs) |
+| 8 | Hyphen placement reading | **Resolved [v0.9.1]** | `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}` (check appended consistently like all other IDs) |
 | 9 | Who assigns client codes | **Resolved [v0.9.1]** | Automated `id_service` at intake |
 | 10 | Project code list for PPIDs | **Open [Action: Kevin]** | Freeze canonical rows in `ids.project_code` before minting |
 | 11 | Client delivery: proofs & watermarks | **Closed** | Already approved in follow-up item 4 |
@@ -519,12 +519,12 @@ Item 5 of the follow-up guide was held at 10:21 AM ("5 may change based on curre
 
 | Note | What it says | Decision Log / `v1.0.0-rc` | Used here |
 | --- | --- | --- | --- |
-| `02 Identifiers` 3.23, `04`, `19`, `20` | TT-ID format not decided *(prior drafts)* | Settled Dec 21 & finalized in `v0.9.1 / v1.0.0-rc` | `TT{L}{NNNN}-{VVV}{RRRRRR}-{C}` (ISO 7064) |
-| `02`, `20` *(prior drafts)* | `TT-` prefix with hyphen | No hyphen after `TT` (1:04 PM) | `TT{L}{NNNN}-...` |
+| `02 Identifiers` 3.23, `04`, `19`, `20` | TT-ID format not decided *(prior drafts)* | Settled Dec 21 & finalized in `v0.9.1 / v1.0.0-rc` | `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}` (ISO 7064) |
+| `02`, `20` *(prior drafts)* | `TT-` prefix with hyphen | No hyphen after `TT` (1:04 PM) | `TT{L}{NNNNN}-...` |
 | `02` 3.18/3.22, `25` line 243 | Claimed `4Kp2` was a typo breaking `#A#A` / `digit-letter-digit-letter`; some drafts showed `4KP2` | Dec 11 digit-first pattern **`#Aa#`** (`digit-UPPER-lower-digit`) **matched `4Kp2`** (not a typo). Kevin locked uppercase **`4K2P`** at Dec 21, 10:21 AM; SQL `ids.place` accepts both `4K2P` and `4KP2` | `4K2P` (with `#Aa#` misread corrected) |
-| `21` line 184 *(historical)* | `26 × 9,999 = 259,974` cap & `TT-{L}{NNNN}-{VVV}{C}{RRRRRRRR}` | Corrected: `9,999 + 25 × 10,000 = 259,999`; superseded by `TT{L}{NNNN}-{VVV}{RRRRRR}-{C}` | `259,999` + `v1.0.0-rc` shape |
+| `21` line 184 *(historical)* | `26 × 9,999 = 259,974` cap & `TT-{L}{NNNN}-{VVV}{C}{RRRRRRRR}` | Corrected later to Decision 1A fixed 5-digit `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}` | `2,599,999` + `v1.0.0-rc` shape |
 | `22` section 11 *(v0.8)* | Neon, PPID issuing for Myra, service location, offline issuing listed as open | All approved Dec 21, 10:21 AM | Updated in `22` `v1.0.0-rc` |
-| `22` SQL *(v0.8)* | Missing `pipeline_version`, `client`, `client_delivery`, `priv.place_geo`, `opra.*`, `writer_lease` | Fixed in `22 Identifier Database Design.sql` (48 tables, 6 schemas) | Full 48-table DDL |
-| `23` *(v0.8)* | Security hardening deferred (`F1`) | **Un-deferred — P0 mandatory gate** | [[17 Access and Go-Live Security Gate]] |
+| `22` SQL *(v0.8)* | Missing `pipeline_version`, `client`, `client_delivery`, `priv.place_geo`, `opra.*`, `writer_lease` | Fixed in `22 Identifier Database Design.sql` (53 tables, 6 schemas) | Full 53-table DDL |
+| `23` *(v0.8)* | Security hardening deferred (`F1`) | **Deferred until project completion** (Kevin, Dec 29, 2026) | [[23 Deferred Final Tasks]] |
 | `09` *(prior draft)* | PPID exception limited to Myra | `id_service` may issue for Myra (10:21 AM) | Decision Log |
 | Earlier chat examples | `TT0001A-KK7N3HEAE2`, `TT0001A-KKA5ZHEAE2` & CRC-32 mod 26/36 examples | Shape only; superseded by ISO 7064 Mod 37,36 | Verified ISO 7064 examples (`-Q`, `-N`, `-T`, `-A`, `-Z`, `-M`) |

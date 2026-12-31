@@ -35,7 +35,7 @@ Back to [[00 Start Here]]
 
 ## Deletion gate (Dec 11) [V]
 
-Normal callers and bots may retire files only when every manifest member has a backup SHA-256 and a verified offsite restore readback of those same bytes (`offsite: true`). Anything short of that is refused. Break-glass is Kevin only (`KevinBaron` interactive, 3 warnings, short hash slice = first 4 + last 6 chars of manifest SHA-256; `bamadmin` reserved for NAS admin break-glass). See [[10 Backups and Deletion Gate]].
+Normal callers and bots may retire files only when every manifest member has a backup SHA-256 and a verified offsite restore readback of those same bytes (`offsite: true`). Anything short of that is refused. Break-glass is Kevin only (`bamadmin` interactive, 3 warnings, short hash slice = first 4 + last 6 chars of manifest SHA-256). `bamadmin` is the admin break-glass account, distinct from the user account `KevinBaron`. See [[10 Backups and Deletion Gate]].
 
 ## Retention owner and destruction approval (Kevin, Dec 21, 2026, 9:29 AM ET) [K]
 
