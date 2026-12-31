@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Redbaron13/air/config/opra_closure_days.schema.json",
+  "title": "OPRA unscheduled closure and emergency days",
+  "description": "Manual, sourced entries for unscheduled agency closures and declared emergencies. The live file starts empty. Placeholder or unsourced entries never authorize skipping a day.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "kind",
+      "start_date",
+      "end_date",
+      "scope",
+      "reason",
+      "source",
+      "remote_work",
+      "partial_day",
+      "added_by",
+      "added_on"
+    ],
+    "properties": {
+      "kind": { "enum": ["closure", "emergency"] },
+      "start_date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+      "end_date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+      "scope": { "enum": ["state", "county", "municipal", "agency"] },
+      "agency": { "type": "string", "minLength": 1 },
+      "reason": { "type": "string", "minLength": 1 },
+      "source": { "type": "string" },
+      "remote_work": {
+        "oneOf": [
+          { "type": "boolean" },
+          { "const": "unknown" }
+        ]
+      },
+      "partial_day": { "type": "boolean" },
+      "added_by": { "type": "string", "minLength": 1 },
+      "added_on": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }
+    },
+    "allOf": [
+      {
+        "if": { "properties": { "scope": { "const": "agency" } }, "required": ["scope"] },
+        "then": { "required": ["agency"] },
+        "else": { "not": { "required": ["agency"] } }
+      }
+    ]
+  }
+}
