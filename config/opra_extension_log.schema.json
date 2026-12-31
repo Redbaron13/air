@@ -1,0 +1,219 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Redbaron13/air/config/opra_extension_log.schema.json",
+  "title": "OPRA per-request extension log v2",
+  "description": "Append-only ORQ deadline log. Row 0 is the original statutory deadline. Effective deadline is derived at read time. Thomas signed off on the core math on Dec 30, 2026. Alert callers must pass as_of. Not legal advice.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "request_id", "rows"],
+  "properties": {
+    "schema": { "const": "air-opra-extension-log/v2" },
+    "request_id": { "type": "string", "minLength": 1 },
+    "request": {},
+    "rows": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "oneOf": [
+          { "$ref": "#/$defs/original" },
+          { "$ref": "#/$defs/extension" },
+          { "$ref": "#/$defs/outcome" },
+          { "$ref": "#/$defs/express_denial" },
+          { "$ref": "#/$defs/suspension_end" },
+          { "$ref": "#/$defs/commercial_period_notice" }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+    "original": {
+      "type": "object",
+      "required": [
+        "request_id",
+        "extension_seq",
+        "row_kind",
+        "request_received_date",
+        "commercial_purpose",
+        "original_deadline",
+        "added_by",
+        "added_on"
+      ],
+      "properties": {
+        "request_id": { "type": "string" },
+        "extension_seq": { "const": 0 },
+        "row_kind": { "const": "original" },
+        "request_received_date": { "$ref": "#/$defs/date" },
+        "commercial_purpose": { "type": "boolean" },
+        "daniels_law_review": { "type": "boolean" },
+        "fourteen_day_request": { "type": "boolean" },
+        "original_deadline": { "$ref": "#/$defs/date" },
+        "statutory_business_days": { "enum": [7, 14] },
+        "deadline_calc": { "type": "object" },
+        "added_by": { "type": "string" },
+        "added_on": { "$ref": "#/$defs/date" }
+      }
+    },
+    "extension": {
+      "type": "object",
+      "required": [
+        "request_id",
+        "extension_seq",
+        "extension_type",
+        "request_received_date",
+        "commercial_purpose",
+        "original_deadline",
+        "deadline_before_this_extension",
+        "notice_received_date",
+        "notice_method",
+        "notice_file_ref",
+        "notice_timely",
+        "notice_in_writing",
+        "new_deadline_stated",
+        "date_certain_given",
+        "business_days_added",
+        "within_21bd_cap",
+        "stated_reason",
+        "reason_category",
+        "items_requested_count",
+        "requester_response",
+        "requester_response_date",
+        "agency_met_new_deadline",
+        "deemed_denial_date",
+        "challenge_deadline",
+        "notes",
+        "added_by",
+        "added_on",
+        "corrects_seq"
+      ],
+      "properties": {
+        "request_id": { "type": "string" },
+        "extension_seq": { "type": "integer", "minimum": 1 },
+        "row_kind": { "const": "extension" },
+        "extension_type": { "enum": ["storage_archive", "circumstances", "emergency_suspension"] },
+        "request_received_date": { "$ref": "#/$defs/date" },
+        "commercial_purpose": { "type": "boolean" },
+        "original_deadline": { "$ref": "#/$defs/date" },
+        "deadline_before_this_extension": { "$ref": "#/$defs/date" },
+        "notice_received_date": { "$ref": "#/$defs/date" },
+        "notice_method": { "enum": ["letter", "email", "portal", "in_person", "other"] },
+        "notice_file_ref": { "type": ["string", "null"] },
+        "notice_timely": { "type": "boolean" },
+        "notice_in_writing": { "type": "boolean" },
+        "new_deadline_stated": { "anyOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }] },
+        "date_certain_given": { "type": "boolean" },
+        "business_days_added": { "type": ["integer", "null"] },
+        "within_21bd_cap": { "type": ["boolean", "null"] },
+        "stated_reason": { "type": "string" },
+        "reason_category": {
+          "enum": ["storage", "volume", "redaction", "retrieval", "staffing", "routine_only", "other"]
+        },
+        "items_requested_count": { "type": ["integer", "null"] },
+        "requester_response": { "enum": ["none", "consented", "objected"] },
+        "requester_response_date": { "anyOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }] },
+        "agency_met_new_deadline": { "type": ["boolean", "null"] },
+        "deemed_denial_date": { "anyOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }] },
+        "challenge_deadline": { "anyOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }] },
+        "notes": { "type": ["string", "null"] },
+        "added_by": { "type": "string" },
+        "added_on": { "$ref": "#/$defs/date" },
+        "corrects_seq": { "type": ["integer", "null"] }
+      }
+    },
+    "outcome": {
+      "type": "object",
+      "required": [
+        "request_id",
+        "extension_seq",
+        "row_kind",
+        "outcome_for_seq",
+        "agency_met_new_deadline",
+        "added_by",
+        "added_on"
+      ],
+      "properties": {
+        "request_id": { "type": "string" },
+        "extension_seq": { "type": "integer", "minimum": 1 },
+        "row_kind": { "const": "outcome" },
+        "outcome_for_seq": { "type": "integer", "minimum": 0 },
+        "agency_met_new_deadline": { "type": "boolean" },
+        "current_deadline_at_outcome": { "$ref": "#/$defs/date" },
+        "response_date": { "anyOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }] },
+        "notice_file_ref": { "type": ["string", "null"] },
+        "original_deadline": { "$ref": "#/$defs/date" },
+        "notes": { "type": ["string", "null"] },
+        "added_by": { "type": "string" },
+        "added_on": { "$ref": "#/$defs/date" }
+      }
+    },
+    "express_denial": {
+      "type": "object",
+      "required": [
+        "request_id",
+        "extension_seq",
+        "row_kind",
+        "denial_date",
+        "notice_file_ref",
+        "added_by",
+        "added_on"
+      ],
+      "properties": {
+        "request_id": { "type": "string" },
+        "extension_seq": { "type": "integer", "minimum": 1 },
+        "row_kind": { "const": "express_denial" },
+        "denial_date": { "$ref": "#/$defs/date" },
+        "notice_file_ref": { "type": ["string", "null"] },
+        "original_deadline": { "$ref": "#/$defs/date" },
+        "notes": { "type": ["string", "null"] },
+        "added_by": { "type": "string" },
+        "added_on": { "$ref": "#/$defs/date" }
+      }
+    },
+    "suspension_end": {
+      "type": "object",
+      "required": [
+        "request_id",
+        "extension_seq",
+        "row_kind",
+        "resumed_deadline",
+        "notice_file_ref",
+        "added_by",
+        "added_on"
+      ],
+      "properties": {
+        "request_id": { "type": "string" },
+        "extension_seq": { "type": "integer", "minimum": 1 },
+        "row_kind": { "const": "suspension_end" },
+        "resumed_deadline": { "$ref": "#/$defs/date" },
+        "notice_file_ref": { "type": ["string", "null"] },
+        "original_deadline": { "$ref": "#/$defs/date" },
+        "notes": { "type": ["string", "null"] },
+        "added_by": { "type": "string" },
+        "added_on": { "$ref": "#/$defs/date" }
+      }
+    },
+    "commercial_period_notice": {
+      "type": "object",
+      "required": [
+        "request_id",
+        "extension_seq",
+        "row_kind",
+        "notice_date",
+        "notice_file_ref",
+        "added_by",
+        "added_on"
+      ],
+      "properties": {
+        "request_id": { "type": "string" },
+        "extension_seq": { "type": "integer", "minimum": 1 },
+        "row_kind": { "const": "commercial_period_notice" },
+        "notice_date": { "$ref": "#/$defs/date" },
+        "notice_file_ref": { "type": ["string", "null"] },
+        "original_deadline": { "$ref": "#/$defs/date" },
+        "notes": { "type": ["string", "null"] },
+        "added_by": { "type": "string" },
+        "added_on": { "$ref": "#/$defs/date" }
+      }
+    }
+  }
+}

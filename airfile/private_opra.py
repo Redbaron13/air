@@ -54,7 +54,7 @@ def _us_eastern_date(dt_utc):
     except ImportError:
         from eastern_time import eastern_date
     return eastern_date(dt_utc)
-def default_due_date(submitted_on=None,business_days=7):
+def default_due_date(submitted_on=None,business_days=7,request=None):
     """Compute NJ OPRA due date & return (iso_date, note) flagging any missing holiday year."""
     if submitted_on is None:
         submitted_on=_us_eastern_date(datetime.now(timezone.utc))
@@ -64,12 +64,18 @@ def default_due_date(submitted_on=None,business_days=7):
         from airfile.opra_calendar import add_opra_business_days
     except ImportError:
         from opra_calendar import add_opra_business_days
-    res=add_opra_business_days(submitted_on,business_days)
+    res=add_opra_business_days(submitted_on,business_days,request=request)
     missing=res.get('fallback_weekends_only_years') or []
     if missing:
         note=f"auto {business_days}-business-day deadline (weekends only — verify NJ holidays for {missing})"
     else:
         note=f"auto {business_days}-business-day NJ OPRA deadline"
+    if res.get('dual_due_dates'):
+        note+=f"; dual due dates {res['deadline_on_without_closure_skip']} / {res['deadline_on_with_closure_skip']} ({res.get('dual_due_dates_reason')})"
+    if res.get('deadline_suspended'):
+        note+=f"; deadline_suspended under {res.get('deadline_suspended_citation')}"
+    if res.get('closure_scope_ambiguous'):
+        note+='; closure scope ambiguous (request has no agency level)'
     return res['deadline_on'],note
 def request(c,ref,agency,submitted_on=None,auto_track=True):
     slug(ref)
@@ -81,14 +87,14 @@ def request(c,ref,agency,submitted_on=None,auto_track=True):
             if row[1]!=agency:raise ValueError('Request key already used for another agency.')
             orq=row[0]
             if auto_track and not c.execute('SELECT 1 FROM tracking WHERE orq=?',(orq,)).fetchone():
-                due,note=default_due_date(submitted_on)
+                due,note=default_due_date(submitted_on,request={'agency':agency})
                 c.execute('INSERT INTO tracking_history(orq,due,closed,at,note) VALUES(?,?,?,?,?)',(orq,due,0,now(),note))
                 c.execute('INSERT OR REPLACE INTO tracking VALUES(?,?,?)',(orq,due,0))
             return orq
         orq=issue(c,'opra-request','private',ref)
         c.execute('INSERT INTO requests VALUES(?,?,?)',(ref,orq,agency))
         if auto_track:
-            due,note=default_due_date(submitted_on)
+            due,note=default_due_date(submitted_on,request={'agency':agency})
             c.execute('INSERT INTO tracking_history(orq,due,closed,at,note) VALUES(?,?,?,?,?)',(orq,due,0,now(),note))
             c.execute('INSERT OR REPLACE INTO tracking VALUES(?,?,?)',(orq,due,0))
         return orq
