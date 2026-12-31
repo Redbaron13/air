@@ -18,7 +18,10 @@ class DatabaseSelection(unittest.TestCase):
             "cloudsql": ("CLOUDSQL_DATABASE_URL", "postgresql://cloudsql.example/air?host=/cloudsql/project:region:instance"),
         }
         for provider, (env_var, url) in cases.items():
-            selected = select_database({"AIR_DATABASE_PROVIDER": provider, env_var: url})
+            env = {"AIR_DATABASE_PROVIDER": provider, env_var: url}
+            if provider == "neon":
+                env["AIR_DB_ENV"] = "prod"
+            selected = select_database(env)
             self.assertEqual(selected.provider, provider)
             self.assertEqual(selected.dialect, "postgres")
             self.assertEqual(selected.url, url)
@@ -26,7 +29,7 @@ class DatabaseSelection(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "AIR_DATABASE_PROVIDER"):
             select_database({"AIR_DATABASE_PROVIDER": "vendor-sdk"})
         with self.assertRaisesRegex(ValueError, "postgresql"):
-            select_database({"AIR_DATABASE_PROVIDER": "neon", "NEON_DATABASE_URL": "https://console.neon.tech"})
+            select_database({"AIR_DATABASE_PROVIDER": "neon", "AIR_DB_ENV": "prod", "NEON_DATABASE_URL": "https://console.neon.tech"})
 
     def test_sync_url_keeps_the_existing_neon_flag(self):
         env = {
@@ -36,9 +39,37 @@ class DatabaseSelection(unittest.TestCase):
             "DATABASE_URL": "postgresql://local.example/air",
         }
         self.assertEqual(resolve_sync_url(neon=False, environ=env), env["SUPABASE_DB_URL"])
-        self.assertEqual(resolve_sync_url(neon=True, environ=env), env["NEON_DATABASE_URL"])
+        self.assertEqual(resolve_sync_url(neon=True, environ={**env, "AIR_DB_ENV": "prod"}), env["NEON_DATABASE_URL"])
         self.assertIsNone(resolve_sync_url(neon=False, environ={"AIR_DATABASE_PROVIDER": "sqlite"}))
-        self.assertIsNone(resolve_sync_url(neon=True, environ={}))
+        with self.assertRaisesRegex(ValueError, "AIR_DB_ENV"):
+            resolve_sync_url(neon=True, environ={})
+        with self.assertRaisesRegex(ValueError, "AIR_DB_ENV"):
+            resolve_sync_url(neon=True, environ=env)
+        self.assertIsNone(resolve_sync_url(neon=True, target_env="prod", environ={}))
+        self.assertEqual(
+            resolve_sync_url(neon=True, target_env="dev", environ={"DATABASE_URL_BAM_PIPELINE_DEV": "postgresql://example/dev"}),
+            "postgresql://example/dev",
+        )
+        self.assertIsNone(
+            resolve_sync_url(
+                neon=True,
+                target_env="prod",
+                environ={"DATABASE_URL_BAM_PIPELINE_DEV": "postgresql://example/dev"},
+            )
+        )
+
+    def test_sync_cli_env_flag_is_required_for_neon(self):
+        from unittest.mock import patch
+        from pipeline.air.cli import main
+        with self.assertRaises(SystemExit):
+            main(["sync", "--neon", "--env", "staging"])
+        with patch("pipeline.air.cli.sync.sync_library", return_value={"status": "skipped"}) as mocked:
+            self.assertEqual(main(["sync", "--neon", "--env", "prod"]), 0)
+            mocked.assert_called_once()
+            self.assertEqual(mocked.call_args.kwargs.get("target_env"), "prod")
+            mocked.reset_mock()
+            self.assertEqual(main(["sync", "--neon", "--env", "dev"]), 0)
+            self.assertEqual(mocked.call_args.kwargs.get("target_env"), "dev")
 
     def test_sqlite_adapter_round_trip(self):
         with tempfile.TemporaryDirectory() as folder:

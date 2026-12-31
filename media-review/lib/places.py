@@ -116,8 +116,12 @@ def _assign_shoot(conn, location_id: str, fields: dict) -> None:
     if explicit:
         ids.validate_shoot_id(explicit)
         moment = ids.resolve_timestamp(fields.get("capture_datetime"))
-        year = moment.year if moment is not None else ids.calendar_year(C.utc_now())
-        _remember_shoot(conn, location_id, explicit, year)
+        if moment is None:
+            # Decision 8A: do not invent a shoot year from ingestion time.
+            fields["review_status"] = "needs-recheck"
+            fields["qc_status"] = "review"
+            return
+        _remember_shoot(conn, location_id, explicit, moment.year)
         return
     moment = ids.resolve_timestamp(fields.get("capture_datetime"))
     if moment is None:
@@ -199,7 +203,9 @@ def regroup_items(paths, item_ids: list[str], *, location_id: str | None = None,
                     chosen = None
                 if chosen:
                     ids.validate_shoot_id(chosen)
-                    year = ids.calendar_year(row["capture_datetime"]) or ids.calendar_year(C.utc_now())
+                    year = ids.calendar_year(row["capture_datetime"])
+                    if year is None:
+                        raise C.CatalogError(f"{row['item_id']} has no verified capture time; cannot assign a shoot year")
                     _remember_shoot(conn, target, chosen, year)
                 else:
                     placeholder = {"capture_datetime": row["capture_datetime"], "file_path": row["file_path"], "shoot_id": None}

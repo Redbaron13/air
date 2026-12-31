@@ -6,6 +6,9 @@ same bytes (intentionally stricter than pack-level readback). The dedicated
 human admin account bamadmin may bypass that blocker from an interactive
 session after the warnings and a manifest-bound confirmation.
 Bots, service accounts, and the HTTP desk cannot invoke the bypass.
+SOP-09: disposal fails closed until a retention register exists; items whose
+record class is under retention or legal hold are refused; permanent archival
+destruction also requires roK plus all 8 approvers, and any no-go blocks.
 Note: OS account/ACL separation (dedicated bamadmin user, read-only service accounts)
 remains the real security boundary; this module is defense-in-depth.
 """
@@ -19,6 +22,8 @@ from pathlib import Path
 from engine import now
 
 HUMAN_ADMIN = "bamadmin"
+RETENTION_OWNER = "roK"
+APPROVERS = ("Lenny", "Fin", "Vera", "Bob", "Rex IT", "Myra", "Hector", "Rose")
 WARNINGS = (
     "I understand this bypasses the backup and deletion blockers.",
     "I understand deleted bytes may be unrecoverable.",
@@ -157,9 +162,61 @@ def _checked_paths(root, files):
     return checked
 
 
+def _retention_register(request):
+    register = request.get("retention_register")
+    if not isinstance(register, dict) or not isinstance(register.get("classes"), dict) or not register.get("classes"):
+        raise ValueError(
+            "Retention register is required. No retention register exists yet, so disposal is refused."
+        )
+    return register
+
+
+def _check_retention(manifest_files, register):
+    classes = register["classes"]
+    today = now()[:10]
+    for item in manifest_files:
+        record_class = str(item.get("record_class") or "").strip()
+        if not record_class:
+            raise ValueError("Each retirement item needs a record class for the retention register check.")
+        entry = classes.get(record_class)
+        if not isinstance(entry, dict):
+            raise ValueError(f"Record class {record_class!r} is missing from the retention register.")
+        if entry.get("legal_hold") is True:
+            raise ValueError(f"Record class {record_class!r} is under legal hold.")
+        retain_until = entry.get("retain_until")
+        if retain_until and str(retain_until) > today:
+            raise ValueError(f"Record class {record_class!r} is under retention until {retain_until}.")
+        if entry.get("disposable") is False:
+            raise ValueError(f"Record class {record_class!r} is not disposable under the retention register.")
+
+
+def _require_approvals(request):
+    kind = str(request.get("kind") or "permanent").strip().lower()
+    if kind == "scratch":
+        return
+    if kind != "permanent":
+        raise ValueError("Retirement kind must be 'permanent' or 'scratch'.")
+    approvals = request.get("approvals")
+    if not isinstance(approvals, dict):
+        raise ValueError("Permanent archival destruction requires roK plus all 8 approvers.")
+    owner = str(approvals.get(RETENTION_OWNER) or "").strip().lower()
+    if owner == "no-go":
+        raise ValueError("Retention owner roK recorded a no-go; destruction is blocked.")
+    if owner != "approve":
+        raise ValueError("Permanent archival destruction requires roK approval.")
+    for name in APPROVERS:
+        vote = str(approvals.get(name) or "").strip().lower()
+        if vote == "no-go":
+            raise ValueError(f"Approver {name} recorded a no-go; destruction is blocked.")
+        if vote != "approve":
+            raise ValueError(f"Permanent archival destruction requires approval from {name}.")
+
+
 def retire(root, c, request):
     """Authorize, audit, then unlink. A refused request leaves the files in place."""
     digest, files = manifest_digest(request.get("files"))
+    register = _retention_register(request)
+    _check_retention(request.get("files") or [], register)
     evidence = request.get("evidence") or {}
     try:
         import pwd
@@ -167,6 +224,7 @@ def retire(root, c, request):
     except (ImportError, AttributeError, KeyError):
         user = getpass.getuser()
     if backup_verified(files, evidence):
+        _require_approvals(request)
         record_hash = _append_audit(c, user, "verified-backup", digest, "file-by-file backup and offsite readback passed")
         decision = {"authorized": True, "path": "verified-backup", "manifest_sha256": digest, "audit": record_hash}
     else:

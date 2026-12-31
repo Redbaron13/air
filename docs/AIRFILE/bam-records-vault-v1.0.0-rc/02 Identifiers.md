@@ -12,7 +12,7 @@ Back to [[00 Start Here]]
 
 > [!IMPORTANT]
 > **v1.0.0-rc Rules Applied Across This Note (See [[28 v0.9.1 Revision Rationale and Change Summary]]):**
-> - **Check algorithm:** **ISO 7064 Mod 37,36** (pure `0-9A-Z`, 100% single-char typo detection) across `AIRID` (`AIR-`), `NASID` (`N-`), `TT-ID`, `WEBID`, `DOCID`, `ORQ`, `OPR`, `ARC`, and `CKO`. Verified examples: `AIR-5F86A1E4-9-AA0001`, `TTA00001-H4C7E3S3E-B`, `TTA0002-H4CF5KZNW-N`, `W-7KQ2M9XD-T`, `DOC-0000001-A`, `ARC-2026-00001-Z`, `CKO-3VJ8T4RP-M`. *(Supersedes v0.9 CRC-32 mod 26/36.)*
+> - **Check algorithm:** **ISO 7064 Mod 37,36** (pure `0-9A-Z`, 100% single-char typo detection) across `AIRID` (`AIR-`), `NASID` (`N-`), `TT-ID`, `WEBID`, `DOCID`, `ORQ`, `OPR`, `ARC`, and `CKO`. Verified examples: `AIR-5F86A1E4-9-AA0001`, `TTA00001-H4C7E3S3E-B`, `TTA00002-H4CF5KZNW-V`, `W-7KQ2M9XD-T`, `DOC-0000001-A`, `ARC-2026-00001-Z`, `CKO-3VJ8T4RP-M`. *(Supersedes v0.9 CRC-32 mod 26/36.)*
 > - **`TT-ID` (Decision 1A):** `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}` (20 chars, fixed 5-digit, natural A–Z sort, opaque 3-char Crockford `VVV`, neighbor rule dropped, `2,599,999` cap, zero rollover).
 > - **`TMP`:** **Deprecated for new media** (legacy crosswalk only; `TT-ID` is sole pre-master ID).
 > - **Website `PPID`:** `SEQ` expanded to **6 digits** (`000001–999999`); `ROLE` = `B` (Before), `A` (After) — no slash; `SHOOT` = **1-hour slots × 4** (max 4 visits/hr + `capture_utc` in DB, **NO `mtime` fallback**); unified `_1920w` / `_1080p` / `_thumb` / `_proof` renditions; `id_service` delegated minting.
@@ -51,7 +51,7 @@ This note lists every ID type found in the sources: the Dec 2 AIRFILE spec (`AIR
 | PPI v1.3 (Dec 9 interim) | Superseded layout (`L001`, `YYMMDD`, 4-digit `SEQ`) | `PP-EOHL-L001-260412-V0001` | Historical | None |
 | PP- pre-pipeline permanent (PR #17) | `PP-<PROJECT>-<PLACE>-<SHOOT>-<KIND_CODE><SEQ4>-<TAIL6>`. **Retired** to read-only `expired` schema | `PP-AA-0000-261211-PHO0001-3UO5` *(note: `3UO5` is 4 chars vs `<TAIL6>`)* | Was AIR `prep scan`; `media-review mint-ppid` | None |
 | PP- link on AIRFILE codes (PR #17) | `PP-` + existing code. **Retired** into read-only `expired` schema (N15 [K]) | `PP-DOC-0000001-A` (retired pattern) | Retired | Inherits the code's letter |
-| `TT-ID` (pipeline tracking, v1.0.0-rc) | `TT{L}{NNNN}-{VVV}{RRRRRR}-{C}` (19 chars, natural A–Z sort, opaque 3-char Crockford `VVV`, cap `259,999`, rollover `TT{L}{NNNNN}` at 80%) | `TTA0001-H4C7E3S3E-Q`, `TTA0002-H4CF5KZNW-N` | `id_service` (Myra oversees) | ISO 7064 Mod 37,36 |
+| `TT-ID` (pipeline tracking, v1.0.0-rc) | `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}` (20 chars, fixed 5-digit, natural A–Z sort, opaque 3-char Crockford `VVV`, cap `2,599,999`, zero rollover) | `TTA00001-H4C7E3S3E-B`, `TTA00002-H4CF5KZNW-V` | `id_service` (Myra oversees) | ISO 7064 Mod 37,36 |
 | location_id (place_code) | random 4-char alternating; uppercase inside website PPIDs (202,800 w/ `#AA#`, 135,200 w/o) | `K4p2`, `4Kp2`; uppercase `K4P2`, `4K2P` (see 3.18) | AIR `place_assign.py` / media-review | None |
 | Pipeline cluster ID | `L` + 6 chars | `L7K9A2B` | AIR `group location` | None |
 | shoot_id | `DDY##` even years, `YDD##` odd years; **1-hour slots × 4** (max 4 visits/hr + `capture_utc` in DB, NO `mtime` fallback) | `NG636`, `7NG36` | AIR `place_assign.py` / media-review | None |
@@ -88,7 +88,7 @@ def check_char(id_without_check: str) -> str:
     return _ALPHA[(37 - p) % 36]
 
 assert check_char("TTA00001-H4C7E3S3E") == "B"  # TTA00001-H4C7E3S3E-B
-assert check_char("TTA0002-H4CF5KZNW") == "N"   # TTA0002-H4CF5KZNW-N
+assert check_char("TTA00002-H4CF5KZNW") == "V"   # TTA00002-H4CF5KZNW-V
 assert check_char("W-7KQ2M9XD") == "T"          # W-7KQ2M9XD-T
 assert check_char("W-M4TR8ZB2") == "H"          # W-M4TR8ZB2-H
 assert check_char("DOC-0000001") == "A"         # DOC-0000001-A
@@ -306,9 +306,9 @@ Sources: `docs/AIRFILE/Identifier-Repository.md` (effective Dec 12, 2026), `pipe
 
 ### 3.23 TT-ID, pipeline tracking ID [v1.0.0-rc]
 
-- **Format:** **`TT{L}{NNNN}-{VVV}{RRRRRR}-{C}`** (19 characters total, natural **A–Z sort**).
+- **Format:** **`TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}`** (20 characters total, fixed 5-digit, natural **A–Z sort**).
   - `TT`: fixed pipeline-tracking prefix (no hyphen after `TT`).
-  - `{L}{NNNN}`: letter `A`–`Z` **before** 4 digits (`0001`–`9999` under `A`, `0000`–`9999` under `B`–`Z`) for natural A–Z sorting. **`259,999` cap**; rollover to **`TT{L}{NNNNN}` at 80%**.
+  - `{L}{NNNNN}`: letter `A`–`Z` **before** 5 digits (`00001`–`99999` under `A`, `00000`–`99999` under `B`–`Z`; `TTA00000` reserved) for natural A–Z sorting. **`2,599,999` cap**; zero rollover.
   - `-`: hyphen separating sequence from version+random.
   - `{VVV}`: opaque 3-character Crockford base32 pipeline-version ID (looked up in the pipeline version table).
   - `{RRRRRR}`: 6 random Crockford base32 characters.
@@ -367,7 +367,7 @@ Links are append-only. A wrong link is closed by a new row with `rel` prefixed `
 
 | Point | Website PPID (v1.0.0-rc) | TT-ID (pipeline tracking) | PR #17 PP- (retired) | AIRFILE (internal/permanent) |
 | --- | --- | --- | --- | --- |
-| Shape | `PP-EOHL-K4P2-NG636-V000001` (illustrative) | `TTA0001-H4C7E3S3E-Q` | `PP-AA-0000-261211-PHO0001-3UO5` (`3UO5` is 4 chars vs `<TAIL6>`) | `WEBID` `W-7KQ2M9XD-T` (internal-only); `TMP` deprecated |
+| Shape | `PP-EOHL-K4P2-NG636-V000001` (illustrative) | `TTA00001-H4C7E3S3E-B` | `PP-AA-0000-261211-PHO0001-3UO5` (`3UO5` is 4 chars vs `<TAIL6>`) | `WEBID` `W-7KQ2M9XD-T` (internal-only); `TMP` deprecated |
 | Place | Dec 11 `location_id`, uppercase, `K4P2` | In DB / `priv.place_geo` | place code such as `K4P2`, or `0000` | Linked in DB |
 | Shoot | Dec 11 `shoot_id`, `NG636` (1-hr × 4) | `capture_utc` in DB (no `mtime` fallback) | `YYMMDD` or Dec 11 shoot code | Linked in DB |
 | Role | one letter (`V,S,P,M,B,A,T,E`) | Registry metadata | 3-letter kind code | n/a |
@@ -376,13 +376,13 @@ Links are append-only. A wrong link is closed by a new row with `rel` prefixed `
 
 **Kevin, Dec 21, 2026 [K]:** the PPID exists so the website can launch before the full BAM pipeline runs, and the website uses the stored PPID as its reference to fill media into the right places. It is a precursor to the BAM ID issued later, minted via `id_service` delegated minting (Myra oversees). When the BAM ID is issued, the PPID is kept as a searchable alias linked to it. See [[19 Website PPID Reference]].
 
-**Kevin, Dec 21, 1:11 to 1:33 AM ET [K]:** merge PPI v1.3 and the Dec 11 codes into one. Keep the v1.3 layout and put the Dec 11 location and shoot format inside it. PR #17's PP-IDs (including the `PP-DOC-...` link label) are retired into the read-only `expired` schema; `mint-ppid` is repurposed for the merged format via `id_service`. `PP-` is for the website, `TT` (`TT{L}{NNNN}-{VVV}{RRRRRR}-{C}`) is for pipeline tracking. The business-wide identifiers are a separate registry under the full protocol. See [[20 Protocol and Pipeline Scope]].
+**Kevin, Dec 21, 1:11 to 1:33 AM ET [K]:** merge PPI v1.3 and the Dec 11 codes into one. Keep the v1.3 layout and put the Dec 11 location and shoot format inside it. PR #17's PP-IDs (including the `PP-DOC-...` link label) are retired into the read-only `expired` schema; `mint-ppid` is repurposed for the merged format via `id_service`. `PP-` is for the website, `TT` (`TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}`) is for pipeline tracking. The business-wide identifiers are a separate registry under the full protocol. See [[20 Protocol and Pipeline Scope]].
 
 Resolved in v0.7–v1.0.0-rc:
 1. **Format.** Website PPIDs use the merged format in 3.22 with 6-digit `SEQ`, `B`/`A` (no slash), 1-hr slots × 4, unified `_1920w` / `_1080p` / `_thumb` / `_proof` renditions.
 2. **Location and shoot codes.** Dec 11 `location_id` (uppercase; `4K2P` pattern) and `shoot_id` (`capture_utc`, no `mtime` fallback) go inside the PPID.
 3. **Delegated minting.** `id_service` mints website PPIDs (Myra oversees); `mint-ppid` repurposed.
-4. **TT-ID format & D/V labels.** `TT{L}{NNNN}-{VVV}{RRRRRR}-{C}` (19 chars, ISO 7064 Mod 37,36, neighbor rule dropped, `259,999` cap, rollover `TT{L}{NNNNN}` at 80%); staged `D001`/`V001` in registry column.
+4. **TT-ID format & D/V labels.** `TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}` (20 chars, ISO 7064 Mod 37,36, neighbor rule dropped, `2,599,999` cap, zero rollover); staged `D001`/`V001` in registry column.
 5. **Retired PR #17 schema.** Read-only `expired` schema plus dated export; `PP-DOC-...` link label retired too.
 6. **New code tables.** All new codes issued; old code databases cleared (N16 [K]).
 

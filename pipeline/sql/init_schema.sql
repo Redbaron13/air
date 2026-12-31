@@ -31,7 +31,11 @@ CREATE TABLE IF NOT EXISTS assets (
     agreement_score DOUBLE PRECISION,
     approval_state TEXT,
     place_code TEXT,
-    shoot_code TEXT
+    shoot_code TEXT,
+    clearance_status TEXT,
+    client_status TEXT,
+    ownership TEXT,
+    cloud_ok BOOLEAN NOT NULL DEFAULT FALSE
 );
 
 CREATE TABLE IF NOT EXISTS filename_history (

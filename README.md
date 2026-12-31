@@ -281,9 +281,9 @@ Full analysis with *Why Recommended*, *Alternate Options*, and *Impact* lives in
 
 | Rank | Severity | Item | Status |
 | :-: | :--- | :--- | :--- |
-| 1 | P0 Security | Un-deferred NAS/2FA/vaulting/`rokbot`/`UGREENlink` hardening (`17`) | Approval Gate / Live Host |
+| 1 | P0 Security | bamnas hardening (2FA, vaulting, `rokbot` split, `UGREENlink`) stays deferred until the project is complete (`17`, `23`) | Deferred until project completion |
 | 2 | P0 Infra | Wait for active HPE `OAISYS1` iLO update → Live USB triage → Proxmox VE | Blocked on iLO Update |
-| 3 | P0 Data | Verify Neon PG version + keep 48-table `bam-registry` separate from 26-table `bam_pipeline` | **`database.py` Fixed in PR**; live check pending |
+| 3 | P0 Data | Verify Neon PG version + keep 53-table `bam-registry` separate from 26-table `bam_pipeline` | **`database.py` Fixed in PR**; live check pending |
 | 4 | P0 Code | Retire PR #17 `PP-DOC-...` (`repository.py`), `mint-ppid` (`catalog.py`), `build_pp_id` (`prep.py`) | **Implemented in PR #20** (`mint-ppid` exit 4) |
 | 5 | P0 Code | Remove `st_mtime` fallback (`prep.py`, `place_ids.py`, `places.py`, `RULES.md`) | **Implemented in PR #20** |
 | 6 | P0 Safety | Live Paperless pre-flight (SHA-256 vs MD5, Tika/Gotenberg, V02 ASN, `cutover_inventory`) | Live Host Check |
@@ -305,7 +305,7 @@ Full enforceable SOPs, unintended consequences, and third-party matrix: [`Polici
 - **SOP-07:** Archives 90+ days post-done; sealed = immutable; unopened containers flagged if encrypted.
 - **SOP-08:** Backblaze B2 **≥60–90d object lock**, 35-day restore freshness, `mint_locked` after restore.
 - **SOP-09:** `roK` + all **8 approvers** for permanent archival destruction; `bamadmin` break-glass only.
-- **SOP-10:** P0 2FA, secret vault, `rokbot` split, `UGREENlink` hardened.
+- **SOP-10:** bamnas 2FA, secret vault, `rokbot` split, and `UGREENlink` hardening stay deferred until the project is complete.
 
 ---
 
@@ -338,13 +338,13 @@ Full enforceable SOPs, unintended consequences, and third-party matrix: [`Polici
 ## 11. 18 Prioritized Recommended Next Actions
 
 1. **Wait until hardware maintenance / firmware prerequisites on `OAISYS1` finish** cleanly before running live diagnostics *(Kevin — Hardware)*.
-2. **Execute P0 security hardening (`17`)**: 2FA on all accounts, secret vaulting, split `rokbot`, harden `UGREENlink` *(Kevin / Cody — P0)*.
-3. **Verify Neon PostgreSQL server version (`SELECT version();`)** and confirm separate `bam-registry` (48 tables) vs `bam_pipeline` (26 tables) DBs *(Kevin / Ops — P0)*.
+2. **Keep bamnas hardening (`17`) as a deferred to-do until the project is complete**: 2FA, secret vaulting, split `rokbot`, harden `UGREENlink` *(Kevin, Dec 29, 2026; consistent with Dec 21 Decision 16)*.
+3. **Verify Neon PostgreSQL server version (`SELECT version();`)** and confirm separate `bam-registry` (53 tables) vs `bam_pipeline` (26 tables) DBs *(Kevin / Ops — P0)*.
 4. **Review `NASID-Proposed-Draft-v0.1.md`** (§6 open choices) before implementing `NASID` code/counters *(Kevin)*.
 5. **Run read-only Live USB forensic triage on `OAISYS1`** (`hp-disk-triage-*.txt`, `MSDM`, RAID vs HBA IT-mode, SMART, byte sampling) *(Kevin + Ops)*.
 6. **Preserve anything recoverable from `OAISYS1`** to `bamnas` with SHA-256 manifest before any disk test/wipe *(Ops)*.
 7. **Complete `OAISYS1` diagnostic stress suite & install Proxmox VE** (VMs 101 Paperless, 102 `bam-pipeline`/`id_service`, 103 Ollama, 104 WebODM) *(Ops — Approval Gate)*.
-8. **Deploy `22.sql` (48 tables) to an isolated Neon `training`/`test` branch** and run RBAC/trigger/GiST constraint tests *(Dev — Stage 1)*.
+8. **Deploy `22.sql` (53 tables) to an isolated Neon `training`/`test` branch** and run RBAC/trigger/GiST constraint tests *(Dev — Stage 1)*.
 9. **Check live `bamnas` Paperless-ngx version + SHA-256 migration + encrypted-mount reboot persistence** `[U]` *(Ops)*.
 10. **Open next code PR** replacing `pipeline/air/prep.py:212` `build_pp_id` + `st_mtime` and `media-review/lib/catalog.py:mint_pp_ids`, updating test fixtures *(Dev)*.
 11. **Flip `AIRFILE_CHECK_ALGO` default to `iso7064_mod37_36`** once legacy CRC-32 fixtures are migrated *(Dev)*.

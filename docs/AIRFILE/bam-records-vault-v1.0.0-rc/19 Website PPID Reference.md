@@ -119,14 +119,14 @@ Only show the file when QC passed and Kevin approved it, matching the PPI v1.3 Q
 
 **Decided by Kevin, Dec 21, 1:11 to 1:33 AM ET [K]:** website PPIDs use the merged format in section 1.1. `PP-` is for the website. `TT` is for pipeline tracking.
 
-- **PR #17 PP- IDs** (`PP-<PROJECT>-<PLACE>-<SHOOT>-<KIND><SEQ4>-<TAIL6>`) are retired into the read-only **`expired` schema** in Neon PostgreSQL plus a dated export [K, Dec 21, N15]. *(Note: PR #17 sample `3UO5` was 4 chars vs `<TAIL6>`.)* They are not used for website slots or for pipeline tracking. Pipeline tracking uses `TT-ID` (`TT{L}{NNNN}-{VVV}{RRRRRR}-{C}`, 19 chars, ISO 7064 Mod 37,36; [[02 Identifiers]] section 3.23).
+- **PR #17 PP- IDs** (`PP-<PROJECT>-<PLACE>-<SHOOT>-<KIND><SEQ4>-<TAIL6>`) are retired into the read-only **`expired` schema** in Neon PostgreSQL plus a dated export [K, Dec 21, N15]. *(Note: PR #17 sample `3UO5` was 4 chars vs `<TAIL6>`.)* They are not used for website slots or for pipeline tracking. Pipeline tracking uses `TT-ID` (`TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}`, 20 chars, ISO 7064 Mod 37,36; [[02 Identifiers]] section 3.23).
 - **`mint-ppid`** is repurposed to mint the merged website PPID format via **`id_service` delegated minting** (Myra oversees), writing location codes in uppercase. media-review RULES.md still says "Never mint or fill `pp_id` ... until Kevin approves PPI v1.3" [V]. Myra owns that file; it should be updated to name the merged format before minting starts.
 - **PR #17 `PP-` link label on AIRFILE codes** (`PP-DOC-...`): **explicitly retired** into the read-only `expired` schema [K, Dec 21, N15].
 - **Checked Dec 21, read only [V]:** 0 of 120 media-review items have a `pp_id`, and `myra/ppi/media.csv` has 0 data rows.
 
 ### 4.1 TT-IDs and the website
 
-`TT-ID` (`TT{L}{NNNN}-{VVV}{RRRRRR}-{C}`, 19 chars, ISO 7064 Mod 37,36, natural A–Z sort, `259,999` cap, rollover `TT{L}{NNNNN}` at 80%) tracks every item run through the BAM media pipeline. It is internal and never a website slot reference. Duplicates and versions (`D001`/`V001`) are stored in a registry column per the approved staged approach ([[02 Identifiers]] section 3.24). The BAM media pipeline sits inside the full protocol; see [[20 Protocol and Pipeline Scope]].
+`TT-ID` (`TT{L}{NNNNN}-{VVV}{RRRRRR}-{C}`, 20 chars, ISO 7064 Mod 37,36, natural A–Z sort, `2,599,999` cap, zero rollover) tracks every item run through the BAM media pipeline. It is internal and never a website slot reference. Duplicates and versions (`D001`/`V001`) are stored in a registry column per the approved staged approach ([[02 Identifiers]] section 3.24). The BAM media pipeline sits inside the full protocol; see [[20 Protocol and Pipeline Scope]].
 
 ## 5. What minting waits on
 
