@@ -82,7 +82,7 @@ Run from a **bootable Linux Live USB** (Debian/Ubuntu/SystemRescue) — **zero m
 | `105` | `bam-paperless` | VM (Docker) | 4 vCPU, 8 GB RAM, 80 GB SSD | LAN + Tailnet (`tag:worker`) | Paperless-ngx (`3.5.1+`, SHA-256), dedicated `paperless_app` PG, Redis, Celery, **Apache Tika**, **Gotenberg** |
 | `106` | `bam-pipeline` | LXC or VM | 4 vCPU, 8 GB RAM, 100 GB SSD | LAN + Tailnet (`tag:worker`) | `svc-records`, `svc-ingest`, **`id_service` standby #1**, sync agent, systemd timers |
 
-*(Size final vCPU/RAM allocations down gracefully if Phase 1 reveals <64 GB RAM total — prioritize `101` Paperless and `102` Pipeline first, `103` Ollama second, `104` WebODM on-demand!)*
+*(Size final vCPU/RAM allocations down gracefully if Phase 1 reveals <64 GB RAM total — prioritize `105` Paperless and `106` Pipeline first, `104` Ollama second, `103` WebODM on-demand!)*
 
 ---
 
