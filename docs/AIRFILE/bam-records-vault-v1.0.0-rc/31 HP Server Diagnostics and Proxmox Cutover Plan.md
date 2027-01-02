@@ -73,23 +73,25 @@ Run from a **bootable Linux Live USB** (Debian/Ubuntu/SystemRescue) — **zero m
 
 ## 5. Phase 4 — VM / LXC Provisioning Plan
 
+> **Note (2027-01-01):** Proxmox enforces VMID `>= 100`. Local/core infra VMs occupy **`100`–`102`** (`deb-core`, `auth-ca`, `bam-hub`; future local utility VMs in `103`–`109`, IP last octets `.10`–`.90`). **BAM workloads** use VMIDs **`110`–`190`** in `10s` increments (`110`, `120`, `130`). **Non-BAM Records Management** uses VMIDs **`300`–`390`** (`300` `paperless`). Current host baseline is **15.6 GiB RAM** and **2× 2 TB HDD ZFS mirror** (no SSD/NVMe yet), so upgrade RAM (≥64 GB) + SSD/NVMe before running heavy workloads (`110`, `130`). Real LAN/VLAN/Tailnet IPs live in the private network reference doc (never committed to this public repo).
+
 | ID | Guest Name | Type | Starting Sizing `[R]` | Network / Access | Services |
 | :-: | :--- | :---: | :--- | :--- | :--- |
-| `101` | `bam-paperless` | VM (Docker) | 4 vCPU, 8 GB RAM, 80 GB SSD | LAN + Tailnet (`tag:worker`) | Paperless-ngx (`3.5.1+`, SHA-256), dedicated `paperless_app` PG, Redis, Celery, **Apache Tika**, **Gotenberg** |
-| `102` | `bam-pipeline` | LXC or VM | 4 vCPU, 8 GB RAM, 100 GB SSD | LAN + Tailnet (`tag:worker`) | `svc-records`, `svc-ingest`, **`id_service` standby #1**, sync agent, systemd timers |
-| `103` | `bam-ollama` | VM (GPU passthrough if available) | 8 vCPU, 16–32 GB RAM, 120 GB SSD | **LAN/Tailnet ONLY — ZERO outbound internet!** | Ollama (`qwen2.5-vl:3b`+); private/OPRA/medical/benefits AI |
-| `104` | `bam-webodm` | VM (Docker) | 8+ vCPU, 32+ GB RAM, 250+ GB scratch SSD | LAN + Tailnet (`tag:worker`) | WebODM (reads `mission_set_id` frames, writes GeoTIFF/mesh to `M_Medialibrary/current/<job>/maps/`) |
+| `110` | `bam-webodm` | VM (Docker) | 8+ vCPU, 32+ GB RAM, 250+ GB scratch SSD | LAN + Tailnet (`tag:worker`) | WebODM (reads `mission_set_id` frames, writes GeoTIFF/mesh to `M_Medialibrary/current/<job>/maps/`) |
+| `120` | `bam-pipeline` | LXC or VM | 4 vCPU, 8 GB RAM, 100 GB SSD | LAN + Tailnet (`tag:worker`) | `svc-records`, `svc-ingest`, **`id_service` standby #1**, sync agent, systemd timers |
+| `130` | `bam-ollama` | VM (GPU passthrough if available) | 8 vCPU, 16–32 GB RAM, 120 GB SSD | **LAN/Tailnet ONLY — ZERO outbound internet!** *(WAN-block rule pre-staged)* | Ollama (`qwen2.5-vl:3b`+); private/OPRA/medical/benefits AI |
+| `300` | `paperless` | VM (Docker) | 4 vCPU, 8 GB RAM, 80 GB SSD | LAN + Tailnet (`tag:worker`) | Records Mgmt (non-BAM): Paperless-ngx (`3.5.1+`, SHA-256), dedicated `paperless_app` PG, Redis, Celery, **Apache Tika**, **Gotenberg** |
 
-*(Size final vCPU/RAM allocations down gracefully if Phase 1 reveals <64 GB RAM total — prioritize `101` Paperless and `102` Pipeline first, `103` Ollama second, `104` WebODM on-demand!)*
+*(Size final vCPU/RAM allocations down gracefully if Phase 1 reveals <64 GB RAM total — prioritize `300` Paperless and `120` Pipeline first, `130` Ollama second, `110` WebODM on-demand!)*
 
 ---
 
 ## 6. Phase 5 — Cutover Verification & Sign-Off Checklist
 
 - [ ] All Phase 2 diagnostic logs saved in `bamnas/A_Archives/` (dated report + SMART baseline).
-- [ ] Proxmox reboot test: all VMs (`101`–`103`) auto-start cleanly and reconnect to `bamnas` mounts (`_netdev`, systemd mount retry).
-- [ ] `101` Paperless-ngx passes pre-flight (`29` §6): `.docx`/`.xlsx`/`.eml`/`.msg` ingest via Tika/Gotenberg, V01+V02 Canon DR-C225 ASN rescan works without unique crash, `document_exporter` → `importer` drill passes.
-- [ ] `102` `id_service` standby #1 passes simulated Hetzner failover test (`sync.writer_lease` `fencing_epoch` increments cleanly; 0 split-brain IDs).
-- [ ] `103` Ollama passes firewall egress test (`curl https://example.com` **blocked**) and returns real `alt_text` on a sample drone image.
-- [ ] `104` WebODM processes one 50-frame sample mission end-to-end into `M_Medialibrary/current/<job>/maps/`.
+- [ ] Proxmox reboot test: all AIRFILE VMs (`110`, `120`, `130`, `300`, plus core `100`–`102`) auto-start cleanly and reconnect to `bamnas` mounts (`_netdev`, systemd mount retry).
+- [ ] `300` Paperless-ngx passes pre-flight (`29` §6): `.docx`/`.xlsx`/`.eml`/`.msg` ingest via Tika/Gotenberg, V01+V02 Canon DR-C225 ASN rescan works without unique crash, `document_exporter` → `importer` drill passes.
+- [ ] `120` `id_service` standby #1 passes simulated Hetzner failover test (`sync.writer_lease` `fencing_epoch` increments cleanly; 0 split-brain IDs).
+- [ ] `130` Ollama passes firewall egress test (`curl https://example.com` **blocked**) and returns real `alt_text` on a sample drone image.
+- [ ] `110` WebODM processes one 50-frame sample mission end-to-end into `M_Medialibrary/current/<job>/maps/`.
 - [ ] Nightly `vzdump` backup + single-VM restore drill verified.

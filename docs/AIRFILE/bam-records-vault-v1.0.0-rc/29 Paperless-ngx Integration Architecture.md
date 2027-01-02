@@ -39,7 +39,7 @@ flowchart LR
     SC["Canon DR-C225 Scanner"] --> SS["paperless/staging/scanner-0x/"]
     CL["Cloud Router (I5)"] --> SG["paperless/staging/digital/"]
     SD & SS & SG --> SR["svc-records (D0-D2)"]
-    SR -->|"SHA-256 + Barcode Check"| DB["Neon Postgres (ids.*)"]
+    SR -->|"SHA-256 + Barcode Check"| DB["bam-core-02 PG17 air-db (ids.* — replaces Neon)"]
     SR -->|"POST /api/documents/post_document/<br/>(DOCID, ASN if V01, tags, fields)"| PL["Paperless-ngx (+ Redis, Tika, Gotenberg)"]
     PL -->|"Workflow Webhook<br/>(Document Added/Updated)"| SYNC["id_service Sync Endpoint"]
     SYNC -->|"paperless_id, pdfa_sha256, status"| DB
