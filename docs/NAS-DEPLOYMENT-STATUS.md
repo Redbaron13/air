@@ -4,7 +4,7 @@ Updated November 17, 2026. This replaces earlier bootstrap-only checkpoints.
 
 ## Verified deployment
 
-BAMNAS at http://10.0.0.37:9999 has an Intel N100 CPU, 7.50 GB usable RAM and no GPU visible to Ollama. Volume 1 (Hot Storage) is ext4, 2.8 TB. Project root is `/volume1/docker/bam-local-review`. Volume 2 Btrfs and the existing Tailscale container were not changed.
+BAMNAS at http://<BAMNAS_LAN_IP>:9999 has an Intel N100 CPU, 7.50 GB usable RAM and no GPU visible to Ollama. Volume 1 (Hot Storage) is ext4, 2.8 TB. Project root is `/volume1/docker/bam-local-review`. Volume 2 Btrfs and the existing Tailscale container were not changed.
 
 Docker project `bam-local-review` has two running containers:
 

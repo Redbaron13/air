@@ -31,7 +31,7 @@ Only the banners/headers and core sections of `00`, `02`, `03`, `04`, `10`, `17`
 | **`PPID` capacity, `B/A`, `4-hour block`, `_w1440`** | `02`:46/234/256–266, `19`:39/43/80, `26`:250–261 | 4-digit `SEQ` (`9,999`), `B/A` slash, `"4-hour blocks"`, `mtime` fallback, `_w1440`, `"Myra only"` minter | **6-digit `SEQ` (`999,999`)**, `B` Before / `A` After, **`1-hour slot × 4`**, **no `mtime` fallback**, unified **`_1920w`**, `id_service` delegated minting |
 | **`WEBID` public exposure** | `02`:134 | *"Allowed in published filenames"* | **Internal-only** (`02`:353, `28`:73); site uses `PPID`, clients use `CLIENT5-...` |
 | **`4Kp2` / `#Aa#` factual note** | `02`:227 vs `230`, `25`:243, `26`:540 | Claims `4Kp2` violated Dec 11 pattern | `#Aa#` **was** in Dec 11 (`02`:227); uppercase cap is **202,800** w/ `#AA#` vs **135,200** w/o |
-| **Authority & OPRA DB split** | `01`:21, `05`:36/40/44/52, `09`:65, `15`:55/121/131 | `bamid` NAS-local SQLite only; `svc-ingest` sole writer; `R_OPRA/_admin/opra.sqlite`; `svc-rose` removal proposed; OPRA Paperless copies off | **Neon Postgres master + Hetzner/HP `id_service` primary / `bamnas` standby** (`sync.writer_lease` fencing); `opra.*` in Postgres; `svc-rose` kept w/ audit |
+| **Authority & OPRA DB split** | `01`:21, `05`:36/40/44/52, `09`:65, `15`:55/121/131 | `bamid` NAS-local SQLite only; `svc-ingest` sole writer; `R_OPRA/_admin/opra.sqlite`; `svc-rose` removal proposed; OPRA Paperless copies off | **Self-hosted PG17 (`air-db`) on `bam-core-02` master (replaces Neon per PR #28) + `id_service` primary / `bamnas` standby** (`sync.writer_lease` fencing); `opra.*` in Postgres; `svc-rose` kept w/ audit |
 | **`G_OriginalMedia` layout** | `01`:24, `06`:38, `07`:22, `08`:23–24, `10`:24, `15`:27–29, `26`:348–350 | `{BAM|PER}/YYYY/YYYY-MM-DD_{job}/` | **Preserve real Lightroom layout** (`YYYY/YY-MM/YY-MM-DD/`), read-only SMB (`27`:23) |
 | **Security & B2 Cloud default** | `23` (entire file!), `26`:468, `15`:108 | 2FA/vaulting/UGREENlink **deferred**; privileged/medical/benefits **default ON** in B2; `30-day` snapshots | **bamnas hardening deferred until project completion** (`17`, `23`); **`cloud_b_allowed = false`** default for sensitive classes; **≥60–90 day B2 object lock** (`10`:29) |
 | **Cold Tier & Deletion Gate** | `08`:45–48, `16`:16/20/26, `07`:34/41–45, `26`:474–477 | 5 TB Cold drive; literal every-member offsite readback; `OPRA: Kevin only` vs 8 approvers; `bamadmin` vs `KevinBaron` | Cold needs **≥16 TB** (or scoped tiers); pack-level `restic check --read-data-subset`; 8 approvers = permanent archival only; `bamadmin` break-glass |
@@ -220,7 +220,7 @@ flowchart LR
   - *Vision Alt-Text & Private Summarization:* **Ollama** (HP Proxmox) as primary private/low-cost backend, optional fallback to AI Gateway for *approved public* drone imagery only.
 
 ### 5.4 Public Edge: Hetzner + Cloudflare R2 + Cloudflare CDN + Neon + Backblaze B2
-- **Neon PostgreSQL (AWS `us-east-1`) `[V]`:** Master identifier database (`bam_identifiers`, separate from website DB; run `SELECT version();` to replace v0.8 `"Postgres 19"` typo; nightly `pg_dump` to `bamnas` + B2 because PITR is only **6 hours**).
+- **Self-hosted PostgreSQL 17 `air-db` on `bam-core-02` (replaces Neon per PR #28 / `docs/INFRA-BAM-CORE-02.md`) `[V]`:** Primary system of record (`bam_registry`), bound only to `127.0.0.1` + Tailscale IP, continuous WAL + encrypted backups to Backblaze B2 via `pgBackRest` (10-year yearly retention) with fail-closed restore-test marker (`docs/BACKUPS-POSTGRES.md`).
 - **Hetzner Server `[V/R]`:** Hosts the **production Baron Aerial Media website** + **primary `id_service`** (talks to Neon over TLS, accepts sync/mint calls **only over Tailscale** — never exposed publicly!).
 - **Cloudflare R2 + CDN `[V/R]`:** Stores **public stripped WebP/video derivatives ONLY**, keyed by **`PPID`** (`bam-website-media` standardized bucket), served with long `Cache-Control: immutable` headers via Cloudflare CDN. Website resolver (`PR #23` patched) verifies `qc_status='pass' AND kevin_approved=true AND privacy_flags IS NULL`. **Original RAW/DNG/unwatermarked masters NEVER touch R2!**
 - **Backblaze B2 (Disaster B) `[V/R]`:** Nightly encrypted `restic`/`rclone crypt` incremental backups, **≥60–90 day object lock**, append-only backup key, `cloud_b_allowed = false` default for sensitive classes.
@@ -236,7 +236,7 @@ flowchart TB
     subgraph PUBLIC["PUBLIC INTERNET / EDGE"]
         USR["Website Visitors & Clients<br/>(HTTPS 443)"]
         CF["Cloudflare Edge<br/>CDN · WAF · R2 (bam-website-media)<br/>AI Gateway (External LLMs)"]
-        NEON["Neon PostgreSQL<br/>(us-east-1, TLS Only)"]
+        NEON["bam-core-02 PG17 air-db<br/>(Tailscale Only · pgBackRest → B2)"]
         B2["Backblaze B2<br/>(Disaster B, >=60-90d Lock)"]
         GH["GitHub (Redbaron13/*)"]
         CLOUD["One-Way Cloud Drives<br/>Dropbox · GDrive · OneDrive · SHU"]
@@ -296,10 +296,10 @@ flowchart TB
    - `tag:workstation` (`BAM10LPC`, Mac): may reach `bamnas` SMB (scoped user perms), Paperless UI (HTTPS via reverse proxy on Tailnet), `id_service` read API, Ollama. **Cannot** SSH into Proxmox hypervisor or read `R_OPRA` unless authenticated as Kevin (`autogroup:owner`).
    - `tag:server-prod` (Hetzner): `id_service` primary accepts **TCP 8443/TLS** from `tag:worker`, `tag:workstation` (read-only), and `tag:nas` only.
    - `tag:worker` (HP Proxmox VMs): `svc-records` hits Paperless API + `id_service`; `ollama` VM blocked from outbound internet (air-gapped for OPRA/medical/privileged data!).
-   - `tag:nas` (`bamnas`): outbound allowed **only** to Backblaze B2, Neon (if standby promoted), cloud inbox endpoints, and Tailnet.
+   - `tag:nas` (`bamnas`): outbound allowed **only** to Backblaze B2, `bam-core-02` (`air-db:5432` / `id_service:8443`), cloud inbox endpoints, and Tailnet.
 3. **Resilience If Internet Goes Down:**
    - Local LAN stays 100% operational: Canon scanner → `staging/scanner-0x/`, `BAM10LPC` → `staging/kevin-drop/`, Mac Lightroom reads `G_OriginalMedia` read-only, Ollama on HP Proxmox keeps running, `bamnas` holds snapshots, and `svc-ingest` logs `IntakeTag` + SHA-256 + `change_log` outbox into local SQLite — syncing cleanly to `id_service`/Neon when internet returns!
-4. **Live-Host Discovery Checklist (Before Drawing Final IP Table):**
+4. **Live-Host Discovery Checklist *(real LAN/VLAN/Tailnet IPs and serials live in the private EWR network reference doc — never committed to this public repo)*:**
    - [ ] Record actual LAN subnet & static DHCP reservations (`bamnas`, HP Proxmox, VMs, `BAM10LPC`, Mac, `MyCloud Home`).
    - [ ] Record actual Tailscale MagicDNS names, `100.x.y.z` IPs, and tags across all nodes (Hetzner, `bamnas`, HP Proxmox, `BAM10LPC`, Mac).
    - [ ] Verify HP Proxmox CPU/RAM/GPU VRAM, storage pool, and UPS battery backup.

@@ -1,6 +1,6 @@
 # NAS local-first review
 
-Status, 2026-11-17: implemented worker and deployment recipe; not yet installed or live-model tested. NAS web UI at http://10.0.0.37:9999 is reachable and awaiting user sign-in. Existing Replit/direct-provider routes still use their prior implementation; this standalone worker does not silently replace them. Do not run direct cloud review for this new workflow.
+Status, 2026-11-17: implemented worker and deployment recipe; not yet installed or live-model tested. NAS web UI at http://<BAMNAS_LAN_IP>:9999 is reachable and awaiting user sign-in. Existing Replit/direct-provider routes still use their prior implementation; this standalone worker does not silently replace them. Do not run direct cloud review for this new workflow.
 
 ## Processing contract
 
